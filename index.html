@@ -1,0 +1,3602 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-zombie-survival</title>
+<meta name="description" content="mini-zombie-survival — kooperacyjna gra survival z zombie w przeglądarce: 8 × 8 km lasów i dolin, zadania, obóz i gra ze znajomymi.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111'/%3E%3Ccircle cx='11' cy='14' r='3' fill='%23ff3a1a'/%3E%3Ccircle cx='21' cy='14' r='3' fill='%23ff3a1a'/%3E%3C/svg%3E">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: "Segoe UI", system-ui, sans-serif; color: #eee; user-select: none; }
+  canvas { display: block; }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); transition: opacity .1s; }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(255,255,255,.85); }
+  #crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; clip-path: polygon(0 0,100% 0,100% 35%,0 35%,0 65%,100% 65%,100% 100%,0 100%); }
+  #crosshair::after { top: 10px; left: 0; height: 2px; width: 22px; clip-path: polygon(0 0,35% 0,35% 100%,0 100%,0 0,65% 0,100% 0,100% 100%,65% 100%); }
+  #dot { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1px 0 0 -1px; background: rgba(255,255,255,.9); border-radius: 50%; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; }
+  #hitmarker::before, #hitmarker::after { content: ""; position: absolute; background: #fff; }
+  #hitmarker::before { left: 12px; top: 0; width: 2px; height: 26px; clip-path: polygon(0 0,100% 0,100% 30%,0 30%,0 70%,100% 70%,100% 100%,0 100%); }
+  #hitmarker::after { top: 12px; left: 0; height: 2px; width: 26px; clip-path: polygon(0 0,30% 0,30% 100%,0 100%,0 0,70% 0,100% 0,100% 100%,70% 100%); }
+  #hitmarker.head::before, #hitmarker.head::after { background: #ff4040; }
+
+  #scope { position: absolute; inset: 0; display: none;
+    background: radial-gradient(circle at center, transparent 0, transparent 34vmin, #000 34.3vmin); }
+  #scope::before, #scope::after { content: ""; position: absolute; background: rgba(0,0,0,.85); }
+  #scope::before { left: 50%; top: calc(50% - 34vmin); width: 2px; height: 68vmin; margin-left: -1px; }
+  #scope::after { top: 50%; left: calc(50% - 34vmin); height: 2px; width: 68vmin; margin-top: -1px; }
+
+  .panel { position: absolute; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.08); border-radius: 6px; padding: 10px 14px; }
+  .label { font-size: 11px; letter-spacing: .15em; color: #aaa; }
+  #health { left: 20px; bottom: 20px; width: 260px; }
+  #hpbar { margin-top: 6px; height: 14px; background: rgba(255,255,255,.1); border-radius: 3px; overflow: hidden; }
+  #hpfill { height: 100%; width: 100%; background: linear-gradient(90deg,#c62828,#e53935); transition: width .15s; }
+  #hptext { font: 700 26px/1 Consolas, monospace; margin-top: 6px; }
+  #flash { font-size: 12px; margin-top: 6px; color: #ffe9b0; letter-spacing: .05em; }
+  #flash.off { color: #777; }
+  #ammo { right: 20px; bottom: 20px; text-align: right; min-width: 200px; }
+  #wname { font-size: 13px; font-weight: 700; letter-spacing: .12em; color: #ffcc66; margin-top: 2px; }
+  #ammotext { font: 700 34px/1 Consolas, monospace; margin-top: 4px; }
+  #ammotext small { font-size: 18px; color: #aaa; }
+  #reloadhint { font-size: 12px; color: #ffcc66; height: 14px; margin-top: 4px; }
+  #weapons { right: 20px; bottom: 150px; display: flex; flex-direction: column; gap: 3px; align-items: flex-end; background: none; border: 0; padding: 0; }
+  #weapons div { font-size: 12px; padding: 3px 8px; border-radius: 3px; background: rgba(0,0,0,.4); color: #666; letter-spacing: .05em; }
+  #weapons div.own { color: #ccc; }
+  #weapons div.cur { color: #000; background: #ffcc66; font-weight: 700; }
+  #task { left: 20px; top: 20px; width: 340px; }
+  #tasktitle { font-size: 19px; font-weight: 700; color: #ffcc66; margin-top: 3px; }
+  #taskdesc { font-size: 13px; color: #ccc; margin-top: 4px; line-height: 1.45; }
+  #taskprog { font: 700 14px Consolas, monospace; color: #ff8a5c; margin-top: 6px; min-height: 16px; }
+  #stats { white-space: pre-line; font-size: 12px; color: #999; margin-top: 8px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 6px; }
+  #radar { position: absolute; right: 20px; top: 20px; width: 170px; height: 170px; border-radius: 50%; }
+  #compass { position: absolute; left: 50%; top: 14px; width: 600px; height: 44px; transform: translateX(-50%); }
+
+  #notice { position: absolute; left: 0; right: 0; top: 62%; text-align: center; font-size: 18px; font-weight: 700; color: #ffcc66; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .3s; }
+  #prompt { position: absolute; left: 0; right: 0; top: 56%; text-align: center; font-size: 16px; font-weight: 700; color: #fff; text-shadow: 0 2px 6px #000; display: none; }
+  #holdbar { position: absolute; left: 50%; top: calc(56% + 26px); width: 160px; height: 5px; margin-left: -80px; background: rgba(255,255,255,.15); display: none; }
+  #holdfill { height: 100%; width: 0; background: #ffcc66; }
+  #banner { position: absolute; left: 0; right: 0; top: 22%; text-align: center; opacity: 0; text-shadow: 0 2px 12px #000; }
+  #banner .big { font-size: 50px; font-weight: 800; letter-spacing: .12em; color: #ff5a3c; }
+  #banner .sub { font-size: 18px; color: #ddd; margin-top: 6px; }
+  #banner.show { animation: bannerAnim 4s ease forwards; }
+  @keyframes bannerAnim { 0% { opacity: 0; transform: scale(1.15); } 10% { opacity: 1; transform: scale(1); } 78% { opacity: 1; } 100% { opacity: 0; } }
+
+  #map { position: absolute; left: 50%; top: 50%; width: min(86vmin, 760px); height: min(86vmin, 760px); transform: translate(-50%, -50%); display: none;
+    border: 1px solid rgba(255,255,255,.2); box-shadow: 0 0 60px #000; }
+
+  #nv { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 1;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 50%, rgba(0,12,0,.9) 100%),
+      repeating-linear-gradient(0deg, rgba(0,0,0,.14) 0 1px, transparent 1px 3px); }
+  #nvnoise { position: absolute; inset: 0; opacity: .16; mix-blend-mode: screen; }
+  #nvlabel { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); font: 700 12px Consolas, monospace; color: #7dff8a; letter-spacing: .3em; opacity: .7; }
+  #supp { font-size: 12px; margin-top: 3px; color: #9fd0ff; letter-spacing: .05em; }
+  #supp.off { color: #777; }
+  #damage { position: fixed; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(170,0,0,.85) 100%); }
+
+  #overlay { position: fixed; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.72); cursor: pointer; }
+  #overlay.hidden { display: none; }
+  .card { text-align: center; max-width: 640px; padding: 30px; }
+  .card h1 { font-size: 52px; line-height: 1.05; margin: 0 0 6px; letter-spacing: .1em; color: #ff4b2b; text-shadow: 0 0 30px rgba(255,60,30,.4); }
+  .card h2 { font-size: 20px; margin: 0 0 24px; font-weight: 400; color: #bbb; }
+  .card table { margin: 0 auto 26px; border-collapse: collapse; font-size: 15px; }
+  .card td { padding: 3px 12px; text-align: left; }
+  .card td:first-child { text-align: right; color: #ffcc66; font-family: Consolas, monospace; }
+  .card .stats { font-size: 18px; line-height: 1.8; margin-bottom: 24px; }
+  .card .stats b { color: #ff6b4a; font-family: Consolas, monospace; }
+  .card { max-height: 100vh; overflow-y: auto; box-sizing: border-box; }
+  .card { scrollbar-color: #444 transparent; scrollbar-width: thin; }
+  .card .mp { margin-bottom: 22px; }
+  .card .mp { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+  .card .mp .row { display: flex; gap: 12px; align-items: center; }
+  .card .mp label { color: #999; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
+  .card input { background: rgba(0,0,0,.5); border: 1px solid #555; color: #eee; font: 600 16px Consolas, monospace; padding: 10px 12px; border-radius: 4px; outline: none; }
+  .card input:focus { border-color: #ff4b2b; }
+  #mpstatus { min-height: 18px; color: #ffcc66; font-size: 14px; max-width: 560px; }
+  .card .mp label.chk { text-transform: none; letter-spacing: 0; font-size: 13px; color: #aaa; cursor: pointer; }
+  #lobby { width: 100%; max-width: 560px; font-size: 14px; }
+  #lobby .empty { color: #777; font-size: 13px; }
+  #lobby .lh { color: #999; font-size: 12px; letter-spacing: .2em; margin-bottom: 6px; }
+  #lobby .lg { display: flex; align-items: center; gap: 12px; padding: 6px 10px; background: rgba(255,255,255,.05); border-radius: 4px; margin-bottom: 4px; }
+  #lobby .lc { font-family: Consolas, monospace; color: #ffcc66; font-weight: 700; }
+  #lobby .ln { flex: 1; text-align: left; color: #ddd; }
+  #lobby .li { color: #999; font-size: 12px; }
+  .card .go.small { padding: 5px 14px; font-size: 12px; }
+  .card .go.alt { border-color: #5a9bd8; animation: none; }
+  .card .go.alt:hover { background: rgba(90,155,216,.25); }
+  .card .go { cursor: pointer; }
+  .card .go { display: inline-block; padding: 12px 30px; border: 2px solid #ff4b2b; border-radius: 4px; font-weight: 700; letter-spacing: .15em; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { background: rgba(255,75,43,.25); } }
+</style>
+<!-- terrain data, generated from assets/heightmap.webp by tools/build_heightmap.py -->
+<script src="heightmap.js"></script>
+<!-- WebRTC helper for co-op (optional: without it only single player works) -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="importmap">
+  { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="hud">
+  <div id="scope"></div>
+  <div id="crosshair"></div>
+  <div id="dot"></div>
+  <div id="hitmarker"></div>
+  <div id="task" class="panel">
+    <div class="label" id="tasklabel">ZADANIE 1</div>
+    <div id="tasktitle"></div>
+    <div id="taskdesc"></div>
+    <div id="taskprog"></div>
+    <div id="stats"></div>
+  </div>
+  <canvas id="compass" width="600" height="44"></canvas>
+  <canvas id="radar" width="170" height="170"></canvas>
+  <div id="health" class="panel">
+    <div class="label">ZDROWIE</div>
+    <div id="hpbar"><div id="hpfill"></div></div>
+    <div id="hptext">100</div>
+    <div id="flash">LATARKA: WŁ. [F]</div>
+    <div id="supp" class="off">TŁUMIK [X]: zdjęty</div>
+  </div>
+  <div id="weapons" class="panel"></div>
+  <div id="ammo" class="panel">
+    <div class="label">AMUNICJA</div>
+    <div id="wname"></div>
+    <div id="ammotext">12 <small>/ ∞</small></div>
+    <div id="reloadhint"></div>
+  </div>
+  <div id="prompt"></div>
+  <div id="holdbar"><div id="holdfill"></div></div>
+  <div id="notice"></div>
+  <div id="banner"></div>
+  <canvas id="map" width="760" height="760"></canvas>
+</div>
+<div id="nv"><div id="nvnoise"></div><div id="nvlabel">NOKTOWIZOR</div></div>
+<div id="damage"></div>
+<div id="overlay"><div class="card" id="card"></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ================================================================ heightmap
+// ?debug in the address: world info in the console and test helpers in window.__game
+const DEBUG = new URLSearchParams(location.search).has('debug');
+const HM = window.HEIGHTMAP;
+if (!HM) { document.getElementById('card').innerHTML = '<h1>BŁĄD</h1><h2>Brak pliku heightmap.js obok index.html</h2>'; throw new Error('heightmap.js missing'); }
+const N = HM.size, WORLD = HM.world, HALF = WORLD / 2, CELLM = WORLD / (N - 1);
+const WATER = HM.water;
+const HMF = new Float32Array(N * N);
+{
+  const bin = atob(HM.data);
+  for (let i = 0, j = 0; j < HMF.length; i += 2, j++) HMF[j] = (bin.charCodeAt(i) | bin.charCodeAt(i + 1) << 8) * HM.scale + HM.offset;
+  HM.data = null;
+}
+
+// ================================================================ constants
+const WORLD_SEED = 20261209;  // the same world for every player (coop later)
+const EDGE = HALF - 40;       // players can't walk past this
+const CHUNK = 128, SEG = 64, STEP = CHUNK / SEG, VIEW = 2;
+const TREE_LINE = 360;
+const SENS = 0.0022;
+const PLAYER_R = 0.4;
+const EYE = 1.65;
+const BASE_FOV = 75;
+
+// ================================================================ math / noise
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function hash2(ix, iz) {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ 0x5bd1e995;
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h & 0xffff) / 32767.5 - 1;
+}
+function vnoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  let fx = x - ix, fz = z - iz; fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+}
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const smooth01 = t => t * t * (3 - 2 * t);
+const dist2D = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+// ================================================================ terrain height
+function baseHeight(x, z) {
+  const u = clamp((x + HALF) / CELLM, 0, N - 1.001), v = clamp((z + HALF) / CELLM, 0, N - 1.001);
+  const i = u | 0, j = v | 0, fu = u - i, fv = v - j, k = j * N + i;
+  const a = HMF[k], b = HMF[k + 1], c = HMF[k + N], d = HMF[k + N + 1];
+  return a + (b - a) * fu + (c - a) * fv + (a - b - c + d) * fu * fv;
+}
+function rawHeight(x, z) {
+  const h = baseHeight(x, z);
+  if (h <= 1.5) return h;
+  const k = Math.min(1, (h - 1.5) / 4);
+  return h + (vnoise(x / 45, z / 45) * 1.8 + vnoise(x / 13 + 50, z / 13) * 0.5) * k;
+}
+// flattened areas (settlements, forest locations, the radio tower): { x, z, h, r, fr }, binned into a grid
+const flats = [], FG = 128, flatGrid = new Map();
+const fgKey = (i, j) => (i + 100) * 1000 + (j + 100);
+function addFlat(f) {
+  flats.push(f);
+  const R = f.r + f.fr;
+  for (let i = Math.floor((f.x - R) / FG); i <= Math.floor((f.x + R) / FG); i++)
+    for (let j = Math.floor((f.z - R) / FG); j <= Math.floor((f.z + R) / FG); j++) {
+      const k = fgKey(i, j);
+      if (!flatGrid.has(k)) flatGrid.set(k, []);
+      flatGrid.get(k).push(f);
+    }
+}
+function groundHeight(x, z) {
+  let h = rawHeight(x, z);
+  const list = flatGrid.get(fgKey(Math.floor(x / FG), Math.floor(z / FG)));
+  if (list) for (let i = 0; i < list.length; i++) {
+    const f = list[i], dx = x - f.x, dz = z - f.z, R = f.r + f.fr, d2 = dx * dx + dz * dz;
+    if (d2 >= R * R) continue;
+    const d = Math.sqrt(d2);
+    const t = d <= f.r ? 1 : 1 - smooth01((d - f.r) / f.fr);
+    h += (f.h - h) * t;
+  }
+  return h;
+}
+function forestDensity(x, z) {
+  return 0.5 + vnoise(x / 260 + 100, z / 260) * 0.5 + vnoise(x / 70, z / 70 + 33) * 0.18;
+}
+
+// ================================================================ world layout: settlements & radio tower
+const NAMES = ['Zalesie', 'Brzozówka', 'Wólka', 'Kamionka', 'Olszyny', 'Dębina', 'Podgórze', 'Lipniki', 'Jeziorna', 'Borki', 'Grabowo', 'Mokradła', 'Stara Huta', 'Zapole', 'Krzywda', 'Sosnówka'];
+const settlements = [];
+let TOWER;
+{
+  const rng = mulberry32(WORLD_SEED);
+  const cands = [];
+  for (let x = -HALF + 300; x <= HALF - 300; x += 40)
+    for (let z = -HALF + 300; z <= HALF - 300; z += 40) {
+      const h = baseHeight(x, z);
+      if (h < 3 || h > 90) continue;
+      let dev = 0, wet = false;
+      for (let k = 0; k < 8 && !wet; k++) {
+        const a = k * Math.PI / 4;
+        for (const r of [35, 70]) {
+          const hh = baseHeight(x + Math.cos(a) * r, z + Math.sin(a) * r);
+          dev = Math.max(dev, Math.abs(hh - h));
+          if (hh < 2) wet = true;
+        }
+      }
+      if (wet || dev > 10) continue;
+      cands.push({ x, z, score: h * 0.5 + dev * 2.5 + rng() * 18 });
+    }
+  cands.sort((a, b) => a.score - b.score);
+  for (const c of cands) {
+    if (settlements.length >= NAMES.length) break;
+    if (settlements.some(s => Math.hypot(s.x - c.x, s.z - c.z) < 780)) continue;
+    const r = 42 + rng() * 14;
+    let sum = 0, n = 0;
+    for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2, d = (k % 3 + 1) / 3 * r; sum += rawHeight(c.x + Math.cos(a) * d, c.z + Math.sin(a) * d); n++; }
+    settlements.push({ id: settlements.length, name: NAMES[settlements.length], x: c.x, z: c.z, r, h: Math.max(2.2, sum / n),
+      cleared: false, claimed: false, placed: [], fire: null });
+  }
+  for (const s of settlements) addFlat({ x: s.x, z: s.z, h: s.h, r: s.r + 4, fr: 40 });
+
+  // radio tower on the highest point of the map
+  let best = -1, bi = 0;
+  const m = Math.floor(N * 0.04);
+  for (let j = m; j < N - m; j++) for (let i = m; i < N - m; i++) { const v = HMF[j * N + i]; if (v > best) { best = v; bi = j * N + i; } }
+  const tx = (bi % N) * CELLM - HALF, tz = Math.floor(bi / N) * CELLM - HALF;
+  TOWER = { x: tx, z: tz, h: rawHeight(tx, tz) - 0.4 };
+  addFlat({ x: tx, z: tz, h: TOWER.h, r: 7, fr: 14 });
+}
+
+// ---- small locations hidden in the forest, each with a few sleeping zombies and some loot
+const POI_TYPES = {
+  lodge:    { name: 'Leśniczówka',      r: 13, zombies: [3, 5] },
+  camp:     { name: 'Opuszczony obóz',  r: 12, zombies: [4, 6] },
+  military: { name: 'Blokada wojskowa', r: 15, zombies: [5, 7] },
+  convoy:   { name: 'Rozbity konwój',   r: 14, zombies: [3, 5] },
+  logging:  { name: 'Wyrąb',            r: 14, zombies: [3, 5] },
+  cemetery: { name: 'Leśny cmentarz',   r: 13, zombies: [5, 8] },
+};
+const pois = [];
+{
+  const rng = mulberry32(WORLD_SEED ^ 0xabcdef);
+  const types = Object.keys(POI_TYPES);
+  for (let tries = 0; tries < 8000 && pois.length < 64; tries++) {
+    const x = (rng() * 2 - 1) * (HALF - 200), z = (rng() * 2 - 1) * (HALF - 200);
+    const h = baseHeight(x, z);
+    if (h < 5 || h > 320 || forestDensity(x, z) < 0.4) continue;
+    if (settlements.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 250)) continue;
+    if (Math.hypot(TOWER.x - x, TOWER.z - z) < 200 || pois.some(p => Math.hypot(p.x - x, p.z - z) < 380)) continue;
+    let dev = 0, wet = false;
+    for (let k = 0; k < 8; k++) for (const r of [10, 22]) {
+      const hh = baseHeight(x + Math.cos(k * Math.PI / 4) * r, z + Math.sin(k * Math.PI / 4) * r);
+      dev = Math.max(dev, Math.abs(hh - h)); if (hh < 2.5) wet = true;
+    }
+    if (wet || dev > 5) continue;
+    const type = types[Math.floor(rng() * types.length)], T = POI_TYPES[type];
+    let sum = 0;
+    for (let k = 0; k < 12; k++) sum += rawHeight(x + Math.cos(k / 12 * 6.28) * T.r * 0.6, z + Math.sin(k / 12 * 6.28) * T.r * 0.6);
+    pois.push({ id: pois.length, type, name: T.name, x, z, r: T.r, h: sum / 12, placed: [], found: false, cleared: false, group: null, lootSpawned: false });
+  }
+  for (const p of pois) addFlat({ x: p.x, z: p.z, h: p.h, r: p.r + 2, fr: 14 });
+  if (DEBUG) console.log(`[świat] osady: ${settlements.length}, minilokacje: ${pois.length}, wieża: ${TOWER.x.toFixed(0)}, ${TOWER.z.toFixed(0)} (${TOWER.h.toFixed(0)} m)`);
+}
+const settlementAt = (x, z, pad = 0) => settlements.find(s => Math.hypot(s.x - x, s.z - z) < s.r + pad);
+
+// ================================================================ renderer / scene
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const FOG_COLOR = 0x121a26;
+scene.background = new THREE.Color(FOG_COLOR);
+scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0135);
+
+const camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.05, 520);
+const yaw = new THREE.Object3D();
+const pitch = new THREE.Object3D();
+pitch.position.y = EYE;
+yaw.add(pitch); pitch.add(camera); scene.add(yaw);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ================================================================ lights
+const hemiLight = new THREE.HemisphereLight(0x4a5a80, 0x15120e, 0.7);
+scene.add(hemiLight);
+const MOON_DIR = new THREE.Vector3(-30, 50, -20);
+const moonLight = new THREE.DirectionalLight(0x9fb2ff, 0.85);
+moonLight.castShadow = true;
+moonLight.shadow.mapSize.set(2048, 2048);
+Object.assign(moonLight.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 220 });
+moonLight.shadow.bias = -0.0005;
+scene.add(moonLight, moonLight.target);
+
+const FLASH_I = 28;
+const flashlight = new THREE.SpotLight(0xfff1d6, FLASH_I, 48, Math.PI / 7, 0.45, 1.0);
+flashlight.position.set(0.25, -0.15, 0);
+flashlight.target.position.set(0, -0.6, -10);
+camera.add(flashlight, flashlight.target);
+
+const boomLight = new THREE.PointLight(0xff8833, 0, 30, 1.5);
+scene.add(boomLight);
+
+// sky
+const sky = new THREE.Group(); scene.add(sky);
+const moon = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.MeshBasicMaterial({ color: 0xe6ecff, fog: false }));
+moon.position.copy(MOON_DIR).normalize().multiplyScalar(420);
+sky.add(moon);
+{
+  const pts = [];
+  for (let i = 0; i < 1400; i++) {
+    const u = Math.random() * Math.PI * 2, v = Math.random() * 0.9 + 0.12, r = 470;
+    pts.push(Math.cos(u) * Math.cos(v) * r, Math.sin(v) * r, Math.sin(u) * Math.cos(v) * r);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  sky.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false })));
+}
+
+// ================================================================ procedural textures
+function canvasTex(size, draw, repeat = 1, srgb = true) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  t.anisotropy = 8;
+  return t;
+}
+const speckle = (g, s, n, hue, sat, light, alpha, size) => {
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = `hsla(${hue + Math.random() * 40},${sat}%,${light + Math.random() * 20}%,${alpha})`;
+    g.fillRect(Math.random() * s, Math.random() * s, size + Math.random() * size, size + Math.random() * size);
+  }
+};
+// neutral ground detail, tinted per vertex (grass / forest floor / rock / mud)
+const terrainTex = canvasTex(512, (g, s) => {
+  g.fillStyle = '#9a9a9a'; g.fillRect(0, 0, s, s);
+  speckle(g, s, 12000, 40, 10, 45, .35, 2);
+  for (let i = 0; i < 50; i++) { g.fillStyle = 'rgba(40,35,30,.12)'; g.beginPath(); g.arc(Math.random() * s, Math.random() * s, 10 + Math.random() * 30, 0, 7); g.fill(); }
+  g.strokeStyle = 'rgba(60,50,40,.25)'; g.lineWidth = 1;
+  for (let i = 0; i < 1500; i++) { const x = Math.random() * s, y = Math.random() * s, a = Math.random() * 7; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); g.stroke(); }
+});
+const crateTex = canvasTex(128, (g, s) => {
+  g.fillStyle = '#7a5a34'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? '#6e5030' : '#80603a'; g.fillRect(0, i * s / 6, s, s / 6 - 2); }
+  g.strokeStyle = '#4a3620'; g.lineWidth = 12; g.strokeRect(6, 6, s - 12, s - 12);
+  g.beginPath(); g.moveTo(10, 10); g.lineTo(s - 10, s - 10); g.stroke();
+});
+const plankTex = canvasTex(256, (g, s) => {
+  for (let i = 0; i < 16; i++) { g.fillStyle = `hsl(25,${25 + Math.random() * 10}%,${16 + Math.random() * 8}%)`; g.fillRect(0, i * s / 16, s, s / 16 - 2); }
+  g.fillStyle = '#120c08'; for (let i = 0; i < 16; i++) g.fillRect(0, i * s / 16 + s / 16 - 2, s, 2);
+});
+const barnTex = canvasTex(256, (g, s) => {
+  for (let i = 0; i < 24; i++) { g.fillStyle = `hsl(5,${30 + Math.random() * 10}%,${14 + Math.random() * 6}%)`; g.fillRect(i * s / 24, 0, s / 24 - 2, s); }
+  g.fillStyle = '#0e0806'; for (let i = 0; i < 24; i++) g.fillRect(i * s / 24 + s / 24 - 2, 0, 2, s);
+});
+const plasterTex = canvasTex(256, (g, s) => {
+  g.fillStyle = '#8a857a'; g.fillRect(0, 0, s, s);
+  speckle(g, s, 4000, 40, 8, 40, .25, 2);
+  for (let i = 0; i < 25; i++) { g.fillStyle = 'rgba(40,35,25,.18)'; g.fillRect(Math.random() * s, Math.random() * s * 0.4 + s * 0.6, 20 + Math.random() * 60, 6 + Math.random() * 30); }
+  g.fillStyle = 'rgba(30,25,20,.35)'; g.fillRect(0, s * 0.9, s, s * 0.1);
+});
+const concreteTex = canvasTex(128, (g, s) => {
+  g.fillStyle = '#6d6d68'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(${Math.random() < .5 ? '0,0,0' : '255,255,255'},.06)`; g.fillRect(Math.random() * s, Math.random() * s, 2, 2); }
+  g.fillStyle = 'rgba(200,150,0,.6)';
+  for (let x = -s; x < s * 2; x += 32) { g.beginPath(); g.moveTo(x, s * .55); g.lineTo(x + 16, s * .55); g.lineTo(x + 32, s * .8); g.lineTo(x + 16, s * .8); g.fill(); }
+});
+const glowTex = canvasTex(64, (g, s) => {
+  const gr = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.15, 'rgba(255,255,255,.9)');
+  gr.addColorStop(0.4, 'rgba(255,255,255,.25)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, s, s);
+}, 1, false);
+const glowMat = (color, fog = true, opacity = 1) => new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog, toneMapped: false, opacity });
+
+// ================================================================ collision grid (3D boxes)
+const CELL = 4, grid = new Map();
+const cellKey = (i, j) => (i + 2000) * 5000 + (j + 2000);
+function addCollider(x, z, w, d, y0 = -50, y1 = 500) {
+  const c = { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, minY: y0, maxY: y1 };
+  for (let i = Math.floor(c.minX / CELL); i <= Math.floor(c.maxX / CELL); i++)
+    for (let j = Math.floor(c.minZ / CELL); j <= Math.floor(c.maxZ / CELL); j++) {
+      const k = cellKey(i, j);
+      let cell = grid.get(k);
+      if (!cell) grid.set(k, cell = []);
+      cell.push(c);
+    }
+  return c;
+}
+function nearColliders(x, z, r, out) {
+  out.length = 0;
+  for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++)
+    for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
+      const cell = grid.get(cellKey(i, j));
+      if (cell) for (const c of cell) out.push(c);
+    }
+  return out;
+}
+const _near = [];
+function collide(p, r) {
+  for (const c of nearColliders(p.x, p.z, r, _near)) {
+    const cx = Math.max(c.minX, Math.min(p.x, c.maxX));
+    const cz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
+    const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
+    if (d2 >= r * r) continue;
+    if (d2 > 1e-8) {
+      const d = Math.sqrt(d2), k = (r - d) / d;
+      p.x += dx * k; p.z += dz * k;
+    } else {
+      const l = p.x - c.minX, rr = c.maxX - p.x, b = p.z - c.minZ, t = c.maxZ - p.z, m = Math.min(l, rr, b, t);
+      if (m === l) p.x = c.minX - r; else if (m === rr) p.x = c.maxX + r; else if (m === b) p.z = c.minZ - r; else p.z = c.maxZ + r;
+    }
+  }
+  p.x = clamp(p.x, -EDGE, EDGE); p.z = clamp(p.z, -EDGE, EDGE);
+}
+function pointInCollider(x, y, z) {
+  for (const c of nearColliders(x, z, 0.1, _near))
+    if (x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ && y > c.minY && y < c.maxY) return true;
+  return false;
+}
+function rayBox(o, d, c, maxT) {
+  let t0 = 0, t1 = maxT;
+  for (const [oa, da, mn, mx] of [[o.x, d.x, c.minX, c.maxX], [o.y, d.y, c.minY, c.maxY], [o.z, d.z, c.minZ, c.maxZ]]) {
+    if (Math.abs(da) < 1e-9) { if (oa < mn || oa > mx) return -1; continue; }
+    let a = (mn - oa) / da, b = (mx - oa) / da;
+    if (a > b) { const t = a; a = b; b = t; }
+    if (a > t0) t0 = a; if (b < t1) t1 = b;
+    if (t0 > t1) return -1;
+  }
+  return t0;
+}
+// first thing a ray hits in the static world: terrain or a collider box
+function raycastWorld(o, d, maxD) {
+  let best = maxD, kind = null;
+  // terrain: march, then refine
+  let prev = 0;
+  for (let t = 0.5; t < best; t += 0.4 + t * 0.02) {
+    const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+    if (y < groundHeight(x, z)) {
+      let lo = prev, hi = t;
+      for (let k = 0; k < 8; k++) {
+        const m = (lo + hi) / 2;
+        if (o.y + d.y * m < groundHeight(o.x + d.x * m, o.z + d.z * m)) hi = m; else lo = m;
+      }
+      best = hi; kind = 'ground'; break;
+    }
+    prev = t;
+  }
+  // colliders: 2D DDA through the grid
+  let ix = Math.floor(o.x / CELL), iz = Math.floor(o.z / CELL);
+  const sx = d.x > 0 ? 1 : -1, sz = d.z > 0 ? 1 : -1;
+  const dX = Math.abs(d.x) > 1e-9 ? CELL / Math.abs(d.x) : Infinity, dZ = Math.abs(d.z) > 1e-9 ? CELL / Math.abs(d.z) : Infinity;
+  let tX = Math.abs(d.x) > 1e-9 ? ((ix + (sx > 0 ? 1 : 0)) * CELL - o.x) / d.x : Infinity;
+  let tZ = Math.abs(d.z) > 1e-9 ? ((iz + (sz > 0 ? 1 : 0)) * CELL - o.z) / d.z : Infinity;
+  let tCell = 0;
+  for (let n = 0; n < 200 && tCell <= best; n++) {
+    const cell = grid.get(cellKey(ix, iz));
+    if (cell) for (const c of cell) { const t = rayBox(o, d, c, best); if (t >= 0 && t < best) { best = t; kind = 'solid'; } }
+    if (tX < tZ) { tCell = tX; tX += dX; ix += sx; } else { tCell = tZ; tZ += dZ; iz += sz; }
+    if (!isFinite(tCell)) break;
+  }
+  return { dist: best, kind };
+}
+const _o = new THREE.Vector3(), _d = new THREE.Vector3();
+function lineOfSight(ax, ay, az, bx, by, bz) {
+  _o.set(ax, ay, az); _d.set(bx - ax, by - ay, bz - az);
+  const len = _d.length(); _d.divideScalar(len);
+  return raycastWorld(_o, _d, len - 0.3).kind === null;
+}
+
+// ================================================================ materials
+const crateMat = new THREE.MeshStandardMaterial({ map: crateTex, roughness: 0.9 });
+const concreteMat = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.95 });
+const plankMat = new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.95 });
+const barnMat = new THREE.MeshStandardMaterial({ map: barnTex, roughness: 0.95 });
+const plasterMat = new THREE.MeshStandardMaterial({ map: plasterTex, roughness: 1 });
+const roofMat = new THREE.MeshStandardMaterial({ color: 0x2a2522, roughness: 0.9 });
+const rustMats = [0x6b3a22, 0x4f5a5e, 0x5e2a24, 0x3c4a3a].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, metalness: 0.3 }));
+const glassMat = new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.2, metalness: 0.5 });
+const barkMat = new THREE.MeshStandardMaterial({ color: 0x2e241c, roughness: 1 });
+const poleMat = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.6, roughness: 0.5 });
+const windowMat = new THREE.MeshBasicMaterial({ color: 0x1a140c });
+const litWindowMat = new THREE.MeshBasicMaterial({ color: 0xffb050 });
+const doorMat = new THREE.MeshStandardMaterial({ color: 0x1a120c });
+const meshify = (obj) => obj.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+
+// ================================================================ terrain chunks
+const terrainMat = new THREE.MeshStandardMaterial({ map: terrainTex, vertexColors: true, roughness: 1 });
+const terrainIndex = (() => {
+  const n = SEG + 1, idx = [];
+  for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) {
+    const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  return new THREE.Uint16BufferAttribute(idx, 1);
+})();
+const COL = {
+  grass: [0.11, 0.14, 0.07], forest: [0.085, 0.07, 0.045], rock: [0.2, 0.2, 0.19], mud: [0.07, 0.062, 0.045],
+  dirt: [0.14, 0.115, 0.08], snow: [0.34, 0.35, 0.37],
+};
+function terrainGeometry(cx, cz) {
+  const n = SEG + 1, B = n + 2, x0 = cx * CHUNK, z0 = cz * CHUNK;
+  const hb = new Float32Array(B * B);
+  for (let j = -1; j <= n; j++) for (let i = -1; i <= n; i++) hb[(j + 1) * B + i + 1] = groundHeight(x0 + i * STEP, z0 + j * STEP);
+  const pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), col = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2);
+  const c = [0, 0, 0];
+  const mix = (a, t) => { c[0] += (a[0] - c[0]) * t; c[1] += (a[1] - c[1]) * t; c[2] += (a[2] - c[2]) * t; };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const k = j * n + i, hk = (j + 1) * B + i + 1;
+    const h = hb[hk], wx = x0 + i * STEP, wz = z0 + j * STEP;
+    pos[k * 3] = i * STEP; pos[k * 3 + 1] = h; pos[k * 3 + 2] = j * STEP;
+    let nx = hb[hk - 1] - hb[hk + 1], ny = 2 * STEP, nz = hb[hk - B] - hb[hk + B];
+    const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    nor[k * 3] = nx; nor[k * 3 + 1] = ny; nor[k * 3 + 2] = nz;
+    uv[k * 2] = wx / 6; uv[k * 2 + 1] = wz / 6;
+    // colour
+    c[0] = COL.grass[0]; c[1] = COL.grass[1]; c[2] = COL.grass[2];
+    const fd = forestDensity(wx, wz);
+    mix(COL.forest, clamp((fd - 0.35) * 2, 0, 1));
+    const n1 = vnoise(wx / 9, wz / 9);
+    mix(COL.dirt, clamp(n1 * 0.6, 0, 0.5));
+    for (const s of settlements) { const d = Math.hypot(wx - s.x, wz - s.z); if (d < s.r + 25) mix(COL.dirt, clamp((s.r + 25 - d) / 25, 0, 0.8)); }
+    if (h > 260) mix(COL.rock, clamp((h - 260) / 120, 0, 0.8));
+    if (h > 400) mix(COL.snow, clamp((h - 400) / 40, 0, 0.8));
+    mix(COL.rock, clamp((0.86 - ny) * 4.5, 0, 1));
+    if (h < 2.6) mix(COL.mud, clamp((2.6 - h) / 1.6, 0, 1));
+    const v = 0.85 + n1 * 0.15;
+    col[k * 3] = c[0] * v; col[k * 3 + 1] = c[1] * v; col[k * 3 + 2] = c[2] * v;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(terrainIndex);
+  g.computeBoundingSphere();
+  return g;
+}
+
+// trees: generated per chunk (deterministic), meshes only for chunks around the player
+const trunkGeo = new THREE.CylinderGeometry(0.12, 0.28, 1, 6).translate(0, 0.5, 0);
+const coneGeo = new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
+const needleMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+const TREE_COLS = Array.from({ length: 8 }, (_, i) => new THREE.Color().setHSL(0.33 + (i % 4) * 0.02, 0.25 + (i >> 2) * 0.12, 0.09 + ((i * 3) % 5) * 0.012));
+const chunkInfo = new Map();   // persistent data per chunk (trees + colliders, wanderers spawned)
+const chunkMeshes = new Map(); // live meshes
+const ckey = (cx, cz) => (cx + 500) * 1000 + (cz + 500);
+function nearSpecial(x, z, pad) {
+  for (const s of settlements) if (Math.hypot(x - s.x, z - s.z) < s.r + pad) return true;
+  for (const p of pois) if (Math.abs(x - p.x) < p.r + pad && Math.abs(z - p.z) < p.r + pad && Math.hypot(x - p.x, z - p.z) < p.r + pad) return true;
+  return Math.hypot(x - TOWER.x, z - TOWER.z) < 14 + pad;
+}
+function getChunkInfo(cx, cz) {
+  const k = ckey(cx, cz);
+  let info = chunkInfo.get(k);
+  if (info) return info;
+  const rng = mulberry32(WORLD_SEED ^ Math.imul(cx + 777, 92821) ^ Math.imul(cz + 333, 68917));
+  const trees = [];
+  const x0 = cx * CHUNK, z0 = cz * CHUNK, step = 5.2;
+  for (let gx = 0; gx < CHUNK; gx += step)
+    for (let gz = 0; gz < CHUNK; gz += step) {
+      const x = x0 + gx + rng() * step, z = z0 + gz + rng() * step;
+      const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng();
+      if (Math.abs(x) > HALF - 5 || Math.abs(z) > HALF - 5) continue;
+      if (r1 > forestDensity(x, z)) continue;
+      const y = groundHeight(x, z);
+      if (y < 2.4 || y > TREE_LINE + 40) continue;
+      if (y > TREE_LINE - 60 && r2 < (y - TREE_LINE + 60) / 100) continue;
+      if (nearSpecial(x, z, 6)) continue;
+      const sl = Math.abs(groundHeight(x + 2, z) - groundHeight(x - 2, z)) + Math.abs(groundHeight(x, z + 2) - groundHeight(x, z - 2));
+      if (sl > 5) continue;
+      const h = (7 + r3 * 8) * (y > 250 ? 0.75 : 1), w = 0.85 + r4 * 0.3;
+      trees.push({ x, z, y, h, w, ry: r2 * 6.28, c: (r3 * 8) | 0 });
+      addCollider(x, z, 0.5 * w, 0.5 * w, y - 1, y + h);
+    }
+  info = { cx, cz, trees, wanderers: false };
+  chunkInfo.set(k, info);
+  return info;
+}
+function buildChunk(cx, cz) {
+  const info = getChunkInfo(cx, cz);
+  const group = new THREE.Group();
+  const terrain = new THREE.Mesh(terrainGeometry(cx, cz), terrainMat);
+  terrain.position.set(cx * CHUNK, 0, cz * CHUNK);
+  terrain.receiveShadow = true;
+  group.add(terrain);
+  const n = info.trees.length;
+  if (n) {
+    const trunks = new THREE.InstancedMesh(trunkGeo, barkMat, n);
+    const cones = [0, 1, 2].map(() => new THREE.InstancedMesh(coneGeo, needleMat, n));
+    const d = new THREE.Object3D();
+    info.trees.forEach((t, i) => {
+      d.position.set(t.x, t.y - 0.3, t.z); d.rotation.set(0, t.ry, 0);
+      d.scale.set(t.w * t.h / 9, t.h * 0.55, t.w * t.h / 9); d.updateMatrix(); trunks.setMatrixAt(i, d.matrix);
+      [[0.22, 0.42, 0.26], [0.45, 0.36, 0.2], [0.66, 0.34, 0.13]].forEach(([y0, hh, rad], k) => {
+        d.position.set(t.x, t.y + t.h * y0, t.z);
+        d.scale.set(t.h * rad * t.w, t.h * hh, t.h * rad * t.w); d.updateMatrix();
+        cones[k].setMatrixAt(i, d.matrix); cones[k].setColorAt(i, TREE_COLS[t.c]);
+      });
+    });
+    for (const m of [trunks, ...cones]) {
+      m.castShadow = true; m.receiveShadow = true;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
+  }
+  scene.add(group);
+  if (!info.wanderers) { info.wanderers = true; spawnWanderers(info); }
+  return group;
+}
+function disposeChunk(group) {
+  scene.remove(group);
+  group.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.isMesh) o.geometry.dispose(); });
+}
+const CMIN = Math.floor(-HALF / CHUNK), CMAX = Math.floor((HALF - 1) / CHUNK);
+function updateChunks(all = false) {
+  const pcx = Math.floor(yaw.position.x / CHUNK), pcz = Math.floor(yaw.position.z / CHUNK);
+  const want = [];
+  for (let i = -VIEW; i <= VIEW; i++) for (let j = -VIEW; j <= VIEW; j++) {
+    const cx = pcx + i, cz = pcz + j;
+    if (cx < CMIN || cx > CMAX || cz < CMIN || cz > CMAX) continue;
+    if (!chunkMeshes.has(ckey(cx, cz))) want.push([cx, cz, i * i + j * j]);
+  }
+  want.sort((a, b) => a[2] - b[2]);
+  for (let n = 0; n < want.length && (all || n < 1); n++) chunkMeshes.set(ckey(want[n][0], want[n][1]), buildChunk(want[n][0], want[n][1]));
+  for (const [k, g] of chunkMeshes) {
+    const cx = Math.floor(k / 1000) - 500, cz = k % 1000 - 500;
+    if (Math.abs(cx - pcx) > VIEW + 1 || Math.abs(cz - pcz) > VIEW + 1) { disposeChunk(g); chunkMeshes.delete(k); }
+  }
+}
+// make sure tree colliders exist around a point even when its meshes are not built
+function ensureChunkInfo(x, z, r = 0) {
+  for (let cx = Math.floor((x - r) / CHUNK); cx <= Math.floor((x + r) / CHUNK); cx++)
+    for (let cz = Math.floor((z - r) / CHUNK); cz <= Math.floor((z + r) / CHUNK); cz++) getChunkInfo(cx, cz);
+}
+
+// water: one plane that follows the player
+const water = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400),
+  new THREE.MeshStandardMaterial({ color: 0x0a1822, roughness: 0.12, metalness: 0.7, transparent: true, opacity: 0.9 }));
+water.rotation.x = -Math.PI / 2; water.position.y = WATER;
+scene.add(water);
+
+// ================================================================ lamps (a few real lights shared by the nearest lamps)
+const lamps = [];
+const POOL = 5;
+const lightPool = Array.from({ length: POOL }, () => { const l = new THREE.PointLight(0xffa64d, 0, 24, 1.6); scene.add(l); return { light: l, lamp: null }; });
+function addLamp(o) { const l = { base: 40, dist: 24, color: 0xffa64d, on: true, fire: false, flare: false, bulb: null, t: Math.random() * 100, ...o }; lamps.push(l); return l; }
+let poolT = 0;
+function updateLamps(dt) {
+  if ((poolT -= dt) <= 0) {
+    poolT = 0.3;
+    const px = yaw.position.x, pz = yaw.position.z;
+    const near = lamps.filter(l => l.on && Math.abs(l.x - px) < 160 && Math.abs(l.z - pz) < 160)
+      .sort((a, b) => Math.hypot(a.x - px, a.z - pz) - Math.hypot(b.x - px, b.z - pz)).slice(0, POOL);
+    lightPool.forEach((p, i) => {
+      p.lamp = near[i] || null;
+      if (p.lamp) { p.light.position.set(p.lamp.x, p.lamp.y, p.lamp.z); p.light.color.setHex(p.lamp.color); p.light.distance = p.lamp.dist; }
+      else p.light.intensity = 0;
+    });
+  }
+  for (const l of lamps) {
+    if (!l.bulb) continue;
+    l.bulb.visible = l.on;
+    if (!l.on) continue;
+    l.t += dt;
+    if (l.fire) l.bulb.scale.set(1.3 + Math.random() * 0.2, 1.7 + Math.random() * 0.3, 1);
+    else if (l.flare) { const s = 1.6 + Math.random() * 0.8; l.bulb.scale.set(s, s, 1); }
+  }
+  for (const p of lightPool) {
+    const l = p.lamp; if (!l) continue;
+    if (l.fire) p.light.intensity = l.base * (0.75 + Math.sin(l.t * 9) * 0.1 + Math.sin(l.t * 23) * 0.08 + Math.random() * 0.1);
+    else if (l.flare) p.light.intensity = l.base * (0.7 + Math.random() * 0.5);
+    else {
+      const flick = Math.random() < 0.01 ? 0.15 : 1;
+      p.light.intensity = l.base * flick * (0.92 + Math.sin(l.t * 13) * 0.04);
+      if (l.bulb) l.bulb.visible = flick > 0.5;
+    }
+  }
+}
+
+// ================================================================ settlement props
+let BT = scene;   // where the prop builders put their meshes (a location's group, or the scene)
+function makeLamp(x, z, y) {
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 5, 8), poleMat);
+  pole.position.set(x, y + 2.5, z); pole.castShadow = true; BT.add(pole);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffc070 }));
+  bulb.position.set(x, y + 5, z); BT.add(bulb);
+  addCollider(x, z, 0.3, 0.3, y, y + 5);
+  return addLamp({ x, y: y + 4.8, z, bulb, on: Math.random() < 0.6 });
+}
+function makeCampfire(x, z, y, lit) {
+  const g = new THREE.Group();
+  for (let i = 0; i < 5; i++) {
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.1, 6), barkMat);
+    log.rotation.z = Math.PI / 2 - 0.25; log.rotation.y = i / 5 * Math.PI * 2; log.position.y = 0.15; g.add(log);
+  }
+  for (let i = 0; i < 8; i++) {
+    const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16), concreteMat);
+    s.position.set(Math.cos(i / 8 * 6.28) * 0.7, 0.08, Math.sin(i / 8 * 6.28) * 0.7); g.add(s);
+  }
+  const flame = new THREE.Sprite(glowMat(0xff7a20)); flame.scale.set(1.4, 1.8, 1); flame.position.set(x, y + 0.6, z);
+  g.position.set(x, y, z); meshify(g); BT.add(g, flame);
+  addCollider(x, z, 1.2, 1.2, y, y + 0.6);
+  return addLamp({ x, y: y + 1.2, z, base: 32, dist: 18, color: 0xff7a30, fire: true, bulb: flame, on: lit });
+}
+function makeHouse(x, z, y, rot, rng, kind) {
+  const big = kind === 'barn';
+  const W = big ? 11 : 6 + rng() * 3, D = big ? 8 : 5 + rng() * 1.5, H = big ? 4.4 : 2.9;
+  const mat = big ? barnMat : kind === 'plaster' ? plasterMat : plankMat;
+  const house = new THREE.Group();
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(W, H + 2, D), mat); walls.position.y = H / 2 - 1;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(1, big ? 2.6 : 1.8, 4, 1), roofMat);
+  roof.rotation.y = Math.PI / 4; roof.scale.set((W + 0.8) / Math.SQRT2, 1, (D + 0.8) / Math.SQRT2);
+  roof.position.y = H + (big ? 1.3 : 0.9);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(big ? 2.4 : 1, big ? 3 : 2, 0.05), doorMat);
+  door.position.set(0, big ? 1.5 : 1, D / 2 + 0.01);
+  house.add(walls, roof, door);
+  if (!big) for (const wx of [-W / 2 + 1.2, W / 2 - 1.2]) {
+    const w = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.05), rng() < 0.12 ? litWindowMat : windowMat);
+    w.position.set(wx, 1.7, D / 2 + 0.01); house.add(w);
+  }
+  house.position.set(x, y, z);
+  house.rotation.y = rot * Math.PI / 2;
+  meshify(house); BT.add(house);
+  const swap = rot % 2 === 1;
+  addCollider(x, z, swap ? D : W, swap ? W : D, y - 2, y + H + (big ? 2.6 : 1.8));
+}
+function makeCar(x, z, y, rng) {
+  const rot = rng() < 0.5;
+  const car = new THREE.Group();
+  const mat = rustMats[Math.floor(rng() * rustMats.length)];
+  const body = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 1.9), mat); body.position.y = 0.65;
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 1.7), mat); cabin.position.set(-0.3, 1.45, 0);
+  const win = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.45, 1.72), glassMat); win.position.set(-0.3, 1.5, 0);
+  car.add(body, cabin, win);
+  for (const [wx, wz] of [[-1.3, 0.95], [1.3, 0.95], [-1.3, -0.95], [1.3, -0.95]]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.25, 12), glassMat);
+    w.rotation.x = Math.PI / 2; w.position.set(wx, 0.35, wz); car.add(w);
+  }
+  car.position.set(x, y, z);
+  car.rotation.y = (rot ? Math.PI / 2 : 0) + (rng() - .5) * 0.05;
+  meshify(car); BT.add(car);
+  rot ? addCollider(x, z, 1.9, 4.2, y, y + 1.8) : addCollider(x, z, 4.2, 1.9, y, y + 1.8);
+}
+function makeCrates(x, z, y, rng) {
+  const s = 1 + rng() * 0.6;
+  const a = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), crateMat);
+  a.position.set(x, y + s / 2, z); a.castShadow = a.receiveShadow = true; BT.add(a);
+  let top = s;
+  if (rng() < 0.4) {
+    const s2 = s * 0.8;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(s2, s2, s2), crateMat);
+    b.position.set(x + (rng() - .5) * 0.2, y + s + s2 / 2, z); b.rotation.y = rng() * 0.6; b.castShadow = b.receiveShadow = true; BT.add(b);
+    top += s2;
+  }
+  addCollider(x, z, s, s, y, y + top);
+}
+function makeBarrier(x, z, y, rng) {
+  const rot = rng() < 0.5;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(3, 1.1, 0.6), concreteMat);
+  m.position.set(x, y + 0.55, z); if (rot) m.rotation.y = Math.PI / 2;
+  m.castShadow = m.receiveShadow = true; BT.add(m);
+  rot ? addCollider(x, z, 0.6, 3, y, y + 1.1) : addCollider(x, z, 3, 0.6, y, y + 1.1);
+}
+function makeDeadTree(x, z, y, rng) {
+  const tree = new THREE.Group();
+  const h = 4 + rng() * 3;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.28, h, 7), barkMat);
+  trunk.position.y = h / 2; tree.add(trunk);
+  for (let i = 0; i < 5; i++) {
+    const len = 1 + rng() * 1.5;
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.08, len, 5), barkMat);
+    const pivot = new THREE.Group();
+    pivot.position.y = h * (0.45 + rng() * 0.5);
+    pivot.rotation.y = rng() * Math.PI * 2;
+    pivot.rotation.z = 0.6 + rng() * 0.6;
+    br.position.y = len / 2; pivot.add(br); tree.add(pivot);
+  }
+  tree.position.set(x, y, z);
+  meshify(tree); BT.add(tree);
+  addCollider(x, z, 0.5, 0.5, y, y + h);
+}
+// free spot inside a settlement
+function settlementSpot(s, r, minR, maxR, rng = Math.random) {
+  for (let i = 0; i < 80; i++) {
+    const a = rng() * Math.PI * 2, d = minR + Math.sqrt(rng()) * (maxR - minR);
+    const x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d;
+    if (s.placed.some(p => Math.hypot(p.x - x, p.z - z) < p.r + r + 1.2)) continue;
+    s.placed.push({ x, z, r });
+    return { x, z };
+  }
+  return null;
+}
+function buildSettlement(s) {
+  const rng = mulberry32(WORLD_SEED + s.id * 7919);
+  const y = s.h;
+  s.fire = makeCampfire(s.x, s.z, y, false);
+  s.placed.push({ x: s.x, z: s.z, r: 4 });
+  const nh = 5 + Math.floor(rng() * 4);
+  for (let i = 0; i < nh; i++) {
+    const big = i === 0 && rng() < 0.7;
+    const p = settlementSpot(s, big ? 7.5 : 5.2, 13, s.r - 7, rng); if (!p) continue;
+    const rot = (Math.round(Math.atan2(s.x - p.x, s.z - p.z) / (Math.PI / 2)) % 4 + 4) % 4;
+    makeHouse(p.x, p.z, y, rot, rng, big ? 'barn' : rng() < 0.45 ? 'plaster' : 'plank');
+  }
+  for (let i = 0, n = 2 + Math.floor(rng() * 3); i < n; i++) { const p = settlementSpot(s, 2.4, 6, s.r, rng); if (p) makeCar(p.x, p.z, y, rng); }
+  for (let i = 0, n = 6 + Math.floor(rng() * 6); i < n; i++) { const p = settlementSpot(s, 1.2, 5, s.r + 2, rng); if (p) makeCrates(p.x, p.z, y, rng); }
+  for (let i = 0, n = 2 + Math.floor(rng() * 4); i < n; i++) { const p = settlementSpot(s, 1.6, 6, s.r + 3, rng); if (p) makeBarrier(p.x, p.z, y, rng); }
+  for (let i = 0, n = 2 + Math.floor(rng() * 3); i < n; i++) { const p = settlementSpot(s, 0.6, 8, s.r + 2, rng); if (p) makeDeadTree(p.x, p.z, y, rng); }
+  for (let i = 0; i < 2; i++) { const p = settlementSpot(s, 0.5, 8, s.r - 4, rng); if (p) makeLamp(p.x, p.z, y); }
+  s.lootSpots = [];
+  for (let i = 0; i < 4; i++) { const p = settlementSpot(s, 1, 4, s.r - 6, rng); if (p) s.lootSpots.push(p); }
+  s.weapon = [2, 2, 3, 3, 3, 4, 4, 5][Math.floor(rng() * 8)];
+}
+settlements.forEach(buildSettlement);
+
+// ---- forest location props
+const tentMats = [0x4b5530, 0x6a5a3a, 0x8a4a20, 0x3a4a5a].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1, side: THREE.DoubleSide }));
+const sandMat = new THREE.MeshStandardMaterial({ color: 0x6e6248, roughness: 1 });
+const sandGeo = new THREE.BoxGeometry(0.6, 0.24, 0.4);
+const logGeo = new THREE.CylinderGeometry(0.22, 0.24, 1, 8).rotateZ(Math.PI / 2);
+const logMat = new THREE.MeshStandardMaterial({ color: 0x5a4430, roughness: 1 });
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0x5c5c58, roughness: 1 });
+const moundMat = new THREE.MeshStandardMaterial({ color: 0x2a2016, roughness: 1 });
+const olive = new THREE.MeshStandardMaterial({ color: 0x3e4628, roughness: 0.8, metalness: 0.2 });
+const _m4 = new THREE.Object3D();
+function makeTent(x, z, y, rng, mat = tentMats[Math.floor(rng() * tentMats.length)]) {
+  const s = 1.9 + rng() * 0.8, h = 1.8 + rng() * 0.5;
+  const t = new THREE.Mesh(new THREE.ConeGeometry(s, h, 4, 1, true), mat);
+  t.rotation.y = Math.PI / 4; t.position.set(x, y + h / 2, z);
+  t.castShadow = t.receiveShadow = true; BT.add(t);
+  addCollider(x, z, s * 1.3, s * 1.3, y, y + h);
+}
+function makeSandbags(x, z, y, rot, len) {
+  const n = Math.max(2, Math.round(len / 0.62)), cnt = n * 3;
+  const im = new THREE.InstancedMesh(sandGeo, sandMat, cnt);
+  let k = 0;
+  for (let row = 0; row < 3; row++) for (let i = 0; i < n; i++) {
+    _m4.position.set(-len / 2 + 0.31 + i * 0.62 + (row % 2) * 0.15, 0.13 + row * 0.24, 0);
+    _m4.rotation.set(0, (Math.random() - .5) * 0.15, 0); _m4.updateMatrix(); im.setMatrixAt(k++, _m4.matrix);
+  }
+  im.position.set(x, y, z); im.rotation.y = rot ? Math.PI / 2 : 0;
+  im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); BT.add(im);
+  rot ? addCollider(x, z, 0.45, len, y, y + 0.75) : addCollider(x, z, len, 0.45, y, y + 0.75);
+}
+function makeLogPile(x, z, y, rot, rng) {
+  const len = 4 + rng() * 1.5, rows = [4, 3, 2];
+  const im = new THREE.InstancedMesh(logGeo, logMat, 9);
+  let k = 0;
+  rows.forEach((n, r) => { for (let i = 0; i < n; i++) {
+    _m4.position.set((rng() - .5) * 0.3, 0.22 + r * 0.38, (i - (n - 1) / 2) * 0.46); _m4.rotation.set(0, 0, 0);
+    _m4.scale.set(len, 1, 1); _m4.updateMatrix(); im.setMatrixAt(k++, _m4.matrix);
+  } });
+  _m4.scale.set(1, 1, 1);
+  im.position.set(x, y, z); im.rotation.y = rot ? Math.PI / 2 : 0;
+  im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); BT.add(im);
+  rot ? addCollider(x, z, 2, len, y, y + 1.1) : addCollider(x, z, len, 2, y, y + 1.1);
+}
+function makeHuntingStand(x, z, y, rot) {
+  const g = new THREE.Group(), H = 3.6;
+  for (const [lx, lz] of [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, H, 6), barkMat); leg.position.set(lx, H / 2, lz); g.add(leg);
+  }
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.3, 1.6), plankMat); cab.position.y = H + 0.65; g.add(cab);
+  const hole = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 0.05), windowMat); hole.position.set(0, H + 0.9, 0.81); g.add(hole);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.8, 4), roofMat); roof.rotation.y = Math.PI / 4; roof.position.y = H + 1.7; g.add(roof);
+  for (const lx of [-0.25, 0.25]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, H + 0.3, 0.06), barkMat); rail.position.set(lx, H / 2, 1.3); rail.rotation.x = -0.3; g.add(rail); }
+  for (let i = 0; i < 7; i++) { const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.05), barkMat); rung.position.set(0, 0.4 + i * 0.5, 1.3 - (0.4 + i * 0.5 - H / 2) * 0.31); g.add(rung); }
+  g.position.set(x, y, z); g.rotation.y = rot * Math.PI / 2; meshify(g); BT.add(g);
+  addCollider(x, z, 1.6, 1.6, y, y + H + 2);
+}
+function makeGrave(x, z, y, rng) {
+  const g = new THREE.Group();
+  const mound = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 1.6), moundMat); mound.position.set(0, 0.09, 0.4); g.add(mound);
+  const mat = rng() < 0.5 ? barkMat : stoneMat;
+  const v = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.1, 0.08), mat); v.position.y = 0.55; g.add(v);
+  const hz = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 0.08), mat); hz.position.y = 0.8; g.add(hz);
+  g.position.set(x, y, z); g.rotation.set((rng() - .5) * 0.12, (rng() - .5) * 0.2, (rng() - .5) * 0.15); meshify(g); BT.add(g);
+  addCollider(x, z, 0.3, 0.3, y, y + 1.1);
+}
+function makeTruck(x, z, y, rng, military) {
+  const mat = military ? olive : rustMats[Math.floor(rng() * rustMats.length)];
+  const t = new THREE.Group();
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(7, 0.5, 2.3), poleMat); chassis.position.y = 0.8;
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2, 1.8, 2.3), mat); cab.position.set(2.5, 1.95, 0);
+  const win = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.7, 2), glassMat); win.position.set(3.51, 2.3, 0);
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.8, 2.3), mat); bed.position.set(-1.1, 1.45, 0);
+  t.add(chassis, cab, win, bed);
+  if (military || rng() < 0.5) { const top = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.4, 2.25), military ? tentMats[0] : tentMats[1]); top.position.set(-1.1, 2.55, 0); t.add(top); }
+  for (const wx of [-2.6, -1.3, 2.4]) for (const wz of [1.15, -1.15]) {
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 12), glassMat); w.rotation.x = Math.PI / 2; w.position.set(wx, 0.5, wz); t.add(w);
+  }
+  const rot = rng() < 0.5;
+  t.position.set(x, y, z); t.rotation.y = (rot ? Math.PI / 2 : 0) + (rng() - .5) * 0.1; t.rotation.z = (rng() - .5) * 0.04;
+  meshify(t); BT.add(t);
+  rot ? addCollider(x, z, 2.5, 7.2, y, y + 3.2) : addCollider(x, z, 7.2, 2.5, y, y + 3.2);
+}
+function buildPOI(p) {
+  const rng = mulberry32(WORLD_SEED + 1000 + p.id * 7919);
+  const y = p.h, R = p.r;
+  const spot = (r, a, b) => settlementSpot(p, r, a, b, rng);
+  const rot4 = () => Math.floor(rng() * 4);
+  p.group = new THREE.Group();
+  BT = p.group;
+  p.loot = ['ammo', 'health'];
+  p.weapon = -1;
+  switch (p.type) {
+    case 'lodge': {
+      let q = spot(5.2, 2, 5); if (q) makeHouse(q.x, q.z, y, rot4(), rng, 'plank');
+      q = spot(1.3, 6, R); if (q) makeHuntingStand(q.x, q.z, y, rot4());
+      q = spot(2.6, 5, R); if (q) makeLogPile(q.x, q.z, y, rng() < .5, rng);
+      for (let i = 0; i < 3; i++) { q = spot(1.2, 4, R); if (q) makeCrates(q.x, q.z, y, rng); }
+      q = spot(0.6, 6, R + 2); if (q) makeDeadTree(q.x, q.z, y, rng);
+      if (rng() < 0.4) p.weapon = rng() < 0.5 ? 2 : 4;
+      break;
+    }
+    case 'camp': {
+      makeCampfire(p.x, p.z, y, false); p.placed.push({ x: p.x, z: p.z, r: 1.5 });
+      for (let i = 0, n = 3 + Math.floor(rng() * 2); i < n; i++) { const q = spot(2.2, 4.5, R - 2); if (q) makeTent(q.x, q.z, y, rng); }
+      for (let i = 0; i < 3; i++) { const q = spot(1.2, 3, R); if (q) makeCrates(q.x, q.z, y, rng); }
+      let q = spot(2.6, 3, R); if (q) makeLogPile(q.x, q.z, y, rng() < .5, rng);
+      if (rng() < 0.5) { q = spot(2.4, 6, R + 2); if (q) makeCar(q.x, q.z, y, rng); }
+      p.loot.push('ammo');
+      if (rng() < 0.25) p.weapon = 2;
+      break;
+    }
+    case 'military': {
+      let q = spot(3.8, 2, 6); if (q) makeTruck(q.x, q.z, y, rng, true);
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + 0.3, d = R - 3, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+        if (p.placed.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 2)) continue;
+        p.placed.push({ x, z, r: 2 });
+        makeSandbags(x, z, y, Math.abs(Math.cos(a)) > 0.7, 3.6);
+      }
+      for (let i = 0, n = 2 + Math.floor(rng() * 3); i < n; i++) { q = spot(1.6, 5, R + 2); if (q) makeBarrier(q.x, q.z, y, rng); }
+      for (let i = 0, n = 1 + Math.floor(rng() * 2); i < n; i++) { q = spot(2.2, 4, R - 3); if (q) makeTent(q.x, q.z, y, rng, tentMats[0]); }
+      for (let i = 0, n = 4 + Math.floor(rng() * 3); i < n; i++) { q = spot(1.2, 3, R); if (q) makeCrates(q.x, q.z, y, rng); }
+      p.loot.push('nv', 'ammo', 'ammo');   // night vision is found in military camps
+      p.weapon = [3, 3, 4, 5][Math.floor(rng() * 4)];
+      p.tough = true;
+      break;
+    }
+    case 'convoy': {
+      let q = spot(3.8, 0, 6); if (q) makeTruck(q.x, q.z, y, rng, false);
+      for (let i = 0, n = 2 + Math.floor(rng() * 2); i < n; i++) { q = spot(2.4, 3, R); if (q) makeCar(q.x, q.z, y, rng); }
+      for (let i = 0, n = 1 + Math.floor(rng() * 2); i < n; i++) { q = spot(1.6, 4, R + 2); if (q) makeBarrier(q.x, q.z, y, rng); }
+      for (let i = 0, n = 3 + Math.floor(rng() * 3); i < n; i++) { q = spot(1.2, 3, R); if (q) makeCrates(q.x, q.z, y, rng); }
+      p.loot.push('ammo');
+      if (rng() < 0.3) p.weapon = 3;
+      break;
+    }
+    case 'logging': {
+      let q = spot(3.8, 2, 7); if (q) makeTruck(q.x, q.z, y, rng, false);
+      for (let i = 0, n = 3 + Math.floor(rng() * 2); i < n; i++) { q = spot(2.6, 3, R); if (q) makeLogPile(q.x, q.z, y, rng() < .5, rng); }
+      q = spot(5, 4, R - 3); if (q) makeHouse(q.x, q.z, y, rot4(), rng, 'plank');
+      for (let i = 0; i < 2; i++) { q = spot(1.2, 3, R); if (q) makeCrates(q.x, q.z, y, rng); }
+      break;
+    }
+    case 'cemetery': {
+      const c = spot(5.2, 5, R - 5); if (c) makeHouse(c.x, c.z, y, rot4(), rng, 'plaster');
+      for (let i = -3; i <= 3; i++) for (let j = -2; j <= 2; j++) {
+        const x = p.x + i * 2.2 + (rng() - .5) * 0.4, z = p.z + j * 3 + (rng() - .5) * 0.4;
+        if (rng() < 0.25 || p.placed.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 1.2)) continue;
+        makeGrave(x, z, y, rng);
+      }
+      for (let i = 0, n = 2 + Math.floor(rng() * 2); i < n; i++) { const q = spot(0.6, 9, R + 2); if (q) makeDeadTree(q.x, q.z, y, rng); }
+      p.loot.push('health');
+      break;
+    }
+  }
+  p.lootSpots = [];
+  for (let i = 0; i < p.loot.length + 1; i++) { const q = spot(0.8, 2, R - 2); if (q) p.lootSpots.push(q); }
+  BT = scene;
+  p.group.visible = false;
+  scene.add(p.group);
+}
+pois.forEach(buildPOI);
+
+// radio tower (landmark: blinking red light above the treeline)
+const towerBlink = [];
+{
+  const { x, z, h } = TOWER, H = 34;
+  const g = new THREE.Group();
+  const legMat = new THREE.MeshStandardMaterial({ color: 0x55585c, metalness: 0.7, roughness: 0.5 });
+  for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, H, 6), legMat);
+    leg.position.set(lx * 0.9, H / 2, lz * 0.9); g.add(leg);
+  }
+  for (let yy = 2; yy < H; yy += 3) {
+    for (let k = 0; k < 4; k++) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.05, 0.05), legMat);
+      bar.position.set(k < 2 ? 0 : (k === 2 ? 0.9 : -0.9), yy, k < 2 ? (k ? 0.9 : -0.9) : 0);
+      if (k >= 2) bar.rotation.y = Math.PI / 2;
+      g.add(bar);
+    }
+  }
+  const hut = new THREE.Mesh(new THREE.BoxGeometry(3, 2.4, 2.4), concreteMat); hut.position.set(3.4, 1.2, 0); g.add(hut);
+  const radio = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.4), new THREE.MeshStandardMaterial({ color: 0x2a3020, emissive: 0x102008 }));
+  radio.position.set(1.6, 0.9, 0); g.add(radio);
+  g.position.set(x, h, z); meshify(g); scene.add(g);
+  addCollider(x, z, 2, 2, h, h + H);
+  addCollider(x + 3.4, z, 3, 2.4, h, h + 2.4);
+  for (const yy of [H, H * 0.55]) {
+    const s = new THREE.Sprite(glowMat(0xff2010, false)); s.scale.setScalar(yy === H ? 6 : 4); s.position.set(x, h + yy, z); scene.add(s); towerBlink.push(s);
+  }
+  TOWER.radio = { x: x + 1.6, z, y: h + 0.9 };
+}
+
+// objective beam (fog-free, visible from far away)
+const beamGeo = new THREE.CylinderGeometry(0.5, 0.5, 220, 8, 1, true).translate(0, 110, 0);
+const beams = [0, 1, 2, 3].map(() => {
+  const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: 0xffcc55, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  m.visible = false; scene.add(m); return m;
+});
+
+// ================================================================ weapons
+const MAT = {
+  dark: new THREE.MeshStandardMaterial({ color: 0x2b2d30, metalness: 0.7, roughness: 0.35 }),
+  black: new THREE.MeshStandardMaterial({ color: 0x161719, metalness: 0.6, roughness: 0.4 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.8 }),
+  olive: new THREE.MeshStandardMaterial({ color: 0x4b5530, roughness: 0.7, metalness: 0.2 }),
+  lens: new THREE.MeshStandardMaterial({ color: 0x3060a0, metalness: 0.9, roughness: 0.1, emissive: 0x0a1830 }),
+};
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+function bx(g, w, h, d, mat, x, y, z, rx = 0) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m; }
+function cy(g, r, len, mat, x, y, z) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), mat); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); g.add(m); return m; }
+const BUILD = {
+  bat() {
+    const g = new THREE.Group(), b = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a3a, roughness: 0.6 });
+    const tape = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.016, 0.62, 12), wood); body.position.y = 0.34; b.add(body);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 8), wood); tip.position.y = 0.65; b.add(tip);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 10), tape); grip.position.y = -0.03; b.add(grip);
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.02, 10), tape); knob.position.y = -0.11; b.add(knob);
+    b.rotation.set(-0.5, 0, 0.35);   // held up over the right shoulder
+    g.add(b);
+    g.userData = { muzzle: V(0, 0.3, -0.2), hip: V(0.24, -0.3, -0.42), aim: V(0.24, -0.3, -0.42) };
+    return g;
+  },
+  pistol() {
+    const g = new THREE.Group();
+    bx(g, 0.05, 0.06, 0.22, MAT.black, 0, 0, -0.03);
+    bx(g, 0.045, 0.13, 0.06, MAT.dark, 0, -0.08, 0.05, -0.25);
+    bx(g, 0.04, 0.025, 0.08, MAT.dark, 0, -0.04, -0.03);
+    bx(g, 0.012, 0.02, 0.01, MAT.dark, 0, 0.04, -0.13);
+    g.userData = { muzzle: V(0, 0.005, -0.16), hip: V(0.2, -0.2, -0.42), aim: V(0, -0.105, -0.34) };
+    return g;
+  },
+  shotgun() {
+    const g = new THREE.Group();
+    bx(g, 0.07, 0.09, 0.26, MAT.dark, 0, 0, 0);
+    cy(g, 0.022, 0.56, MAT.black, 0, 0.022, -0.4);
+    cy(g, 0.017, 0.46, MAT.black, 0, -0.022, -0.35);
+    bx(g, 0.065, 0.06, 0.17, MAT.wood, 0, -0.025, -0.33);
+    bx(g, 0.06, 0.1, 0.26, MAT.wood, 0, -0.03, 0.25);
+    bx(g, 0.05, 0.11, 0.06, MAT.wood, 0, -0.08, 0.1, -0.35);
+    g.userData = { muzzle: V(0, 0.022, -0.69), hip: V(0.22, -0.22, -0.45), aim: V(0, -0.115, -0.38) };
+    return g;
+  },
+  rifle() {
+    const g = new THREE.Group();
+    bx(g, 0.08, 0.1, 0.46, MAT.dark, 0, 0, 0);
+    cy(g, 0.017, 0.32, MAT.dark, 0, 0.02, -0.38);
+    bx(g, 0.06, 0.07, 0.22, MAT.wood, 0, -0.005, -0.25);
+    bx(g, 0.05, 0.16, 0.08, MAT.dark, 0, -0.11, -0.06, 0.25);
+    bx(g, 0.05, 0.12, 0.06, MAT.wood, 0, -0.09, 0.12, -0.35);
+    bx(g, 0.06, 0.09, 0.2, MAT.wood, 0, -0.03, 0.31);
+    bx(g, 0.02, 0.035, 0.05, MAT.dark, 0, 0.065, -0.12);
+    bx(g, 0.012, 0.03, 0.012, MAT.dark, 0, 0.055, -0.5);
+    g.userData = { muzzle: V(0, 0.02, -0.56), hip: V(0.22, -0.21, -0.45), aim: V(0, -0.125, -0.36) };
+    return g;
+  },
+  sniper() {
+    const g = new THREE.Group();
+    bx(g, 0.07, 0.08, 0.4, MAT.dark, 0, 0, -0.02);
+    cy(g, 0.016, 0.62, MAT.black, 0, 0.015, -0.52);
+    bx(g, 0.065, 0.07, 0.5, MAT.olive, 0, -0.03, -0.05);
+    bx(g, 0.06, 0.11, 0.26, MAT.olive, 0, -0.04, 0.32);
+    bx(g, 0.05, 0.11, 0.06, MAT.olive, 0, -0.09, 0.12, -0.35);
+    cy(g, 0.03, 0.28, MAT.black, 0, 0.085, -0.04);
+    cy(g, 0.036, 0.05, MAT.black, 0, 0.085, -0.19);
+    cy(g, 0.03, 0.005, MAT.lens, 0, 0.085, -0.216);
+    bx(g, 0.02, 0.04, 0.02, MAT.dark, 0, 0.05, -0.1); bx(g, 0.02, 0.04, 0.02, MAT.dark, 0, 0.05, 0.03);
+    g.userData = { muzzle: V(0, 0.015, -0.84), hip: V(0.22, -0.21, -0.42), aim: V(0, -0.085, -0.25) };
+    return g;
+  },
+  launcher() {
+    const g = new THREE.Group();
+    cy(g, 0.065, 0.52, MAT.olive, 0, 0.02, -0.15);
+    cy(g, 0.072, 0.05, MAT.black, 0, 0.02, -0.4);
+    cy(g, 0.072, 0.05, MAT.black, 0, 0.02, 0.09);
+    bx(g, 0.05, 0.13, 0.06, MAT.black, 0, -0.1, 0.0, -0.3);
+    bx(g, 0.05, 0.1, 0.05, MAT.black, 0, -0.08, -0.22);
+    bx(g, 0.06, 0.08, 0.22, MAT.black, 0, -0.01, 0.24);
+    bx(g, 0.015, 0.05, 0.015, MAT.dark, 0, 0.11, -0.3);
+    g.userData = { muzzle: V(0, 0.02, -0.44), hip: V(0.22, -0.2, -0.45), aim: V(0, -0.11, -0.36) };
+    return g;
+  },
+};
+
+// spread values are in screen units (fraction of screen); dmg per pellet; noise = radius (m) in which zombies wake up
+const WEAPONS = [
+  { id: 'bat',      name: 'Kij',       mag: Infinity, start: Infinity, max: Infinity, delay: 0.62, auto: true, dmg: 40, headMul: 2.5, pellets: 1, spread: 0, aimSpread: 0, moveSpread: 0, reload: 0, kick: 0, zoom: 75, snd: 'swing', pick: 0, noise: 8, melee: true, reach: 2.6 },
+  { id: 'pistol',   name: 'Pistolet',  mag: 12, start: 24, max: 96, delay: 0.17, auto: false, dmg: 34,  headMul: 2.5, pellets: 1,  spread: 0.008, aimSpread: 0.002, moveSpread: 0.025, reload: 1.1, kick: 0.018, zoom: 58, snd: 'pistol',   pick: 12, noise: 40 },
+  { id: 'shotgun',  name: 'Strzelba',  mag: 6,  start: 18,  max: 60,  delay: 0.8,  auto: false, dmg: 17,  headMul: 2,   pellets: 10, spread: 0.13,  aimSpread: 0.09,  moveSpread: 0.03,  reload: 2.1, kick: 0.055, zoom: 62, snd: 'shotgun',  pick: 8, falloff: 25, noise: 60 },
+  { id: 'rifle',    name: 'Karabin',   mag: 30, start: 90,  max: 300, delay: 0.1,  auto: true,  dmg: 25,  headMul: 3.2, pellets: 1,  spread: 0.012, aimSpread: 0.003, moveSpread: 0.035, reload: 1.6, kick: 0.011, zoom: 52, snd: 'rifle',    pick: 30, noise: 60 },
+  { id: 'sniper',   name: 'Snajperka', mag: 5,  start: 15,  max: 50,  delay: 1.1,  auto: false, dmg: 160, headMul: 3,   pellets: 1,  spread: 0.05,  aimSpread: 0,     moveSpread: 0.05,  reload: 2.4, kick: 0.06,  zoom: 16, snd: 'sniper',   pick: 5, scope: true, pierce: 4, noise: 80 },
+  { id: 'launcher', name: 'Granatnik', mag: 4,  start: 6,   max: 20,  delay: 0.9,  auto: false, dmg: 0,   headMul: 1,   pellets: 1,  spread: 0,     aimSpread: 0,     moveSpread: 0,     reload: 2.6, kick: 0.07,  zoom: 58, snd: 'launcher', pick: 2, projectile: true, noise: 15 },
+];
+
+const gunHolder = new THREE.Group();
+camera.add(gunHolder);
+const gunModels = WEAPONS.map(w => { const m = BUILD[w.id](); m.visible = false; gunHolder.add(m); return m; });
+// suppressors (every gun except the grenade launcher)
+const SUPP_DMG = 0.8, SUPP_NOISE = 0.2;
+gunModels.forEach((m, i) => {
+  if (WEAPONS[i].projectile || WEAPONS[i].melee) return;
+  const len = WEAPONS[i].id === 'pistol' ? 0.13 : 0.19, r = WEAPONS[i].id === 'shotgun' ? 0.03 : 0.024;
+  const sup = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), MAT.black);
+  sup.rotation.x = Math.PI / 2;
+  sup.position.copy(m.userData.muzzle).z -= len / 2;
+  sup.visible = false; m.add(sup);
+  m.userData.supp = sup; m.userData.suppLen = len;
+});
+const flashMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const muzzleFlash = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.28), flashMat);
+muzzleFlash.visible = false;
+gunHolder.add(muzzleFlash);
+const muzzleLight = new THREE.PointLight(0xffaa55, 0, 9, 2);
+gunHolder.add(muzzleLight);
+
+// ================================================================ audio (synthesised)
+let actx = null, master, noiseBuf;
+function initAudio() {
+  if (actx) { actx.resume(); return; }
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  master = actx.createGain(); master.gain.value = 0.5; master.connect(actx.destination);
+  noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
+let sfxGain = 1;   // scales every sound: used for other players' shots far away
+function noise(dur, freq, vol, type = 'lowpass', delay = 0) {
+  if (!actx) return;
+  vol *= sfxGain;
+  const t = actx.currentTime + delay;
+  const src = actx.createBufferSource(); src.buffer = noiseBuf;
+  const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+  const g = actx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(f).connect(g).connect(master); src.start(t, Math.random() * 0.5); src.stop(t + dur);
+}
+function tone(type, f0, f1, dur, vol, delay = 0) {
+  if (!actx) return;
+  vol *= sfxGain;
+  const t = actx.currentTime + delay;
+  const o = actx.createOscillator(); o.type = type;
+  o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const g = actx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  pistol() { noise(0.12, 3000, 0.55); noise(0.04, 7000, 0.2, 'highpass'); tone('sine', 220, 60, 0.1, 0.5); },
+  rifle() { noise(0.16, 2200, 0.65); noise(0.06, 6000, 0.25, 'highpass'); tone('sine', 140, 40, 0.14, 0.65); },
+  shotgun() { noise(0.35, 1400, 0.9); noise(0.08, 5000, 0.3, 'highpass'); tone('sine', 90, 30, 0.3, 0.9); noise(0.06, 1500, 0.35, 'bandpass', 0.35); noise(0.06, 1100, 0.35, 'bandpass', 0.5); },
+  sniper() { noise(0.6, 1800, 0.9); noise(0.1, 8000, 0.4, 'highpass'); tone('sine', 110, 25, 0.5, 0.9); noise(0.05, 2000, 0.3, 'bandpass', 0.6); },
+  launcher() { tone('sine', 300, 80, 0.15, 0.6); noise(0.15, 800, 0.4); },
+  boom(vol) { noise(1.4, 350, 1.0 * vol); tone('sine', 70, 22, 1.0, 1.0 * vol); noise(0.3, 2500, 0.3 * vol); },
+  empty() { noise(0.03, 3500, 0.3, 'highpass'); },
+  swing() { noise(0.22, 700, 0.35, 'bandpass'); noise(0.12, 1600, 0.15, 'bandpass', 0.06); },
+  thud() { tone('sine', 120, 45, 0.12, 0.7); noise(0.08, 500, 0.6); },
+  swap() { noise(0.04, 2000, 0.3, 'bandpass'); noise(0.04, 1400, 0.3, 'bandpass', 0.12); },
+  reload(t) { noise(0.05, 1800, 0.4, 'bandpass', 0.15); noise(0.05, 1200, 0.4, 'bandpass', t * 0.55); noise(0.07, 2500, 0.5, 'bandpass', t * 0.88); },
+  hurt() { tone('sawtooth', 220, 70, 0.25, 0.25); noise(0.15, 500, 0.4); },
+  pickup() { tone('sine', 520, 1250, 0.14, 0.25); tone('sine', 780, 1600, 0.14, 0.18, 0.08); },
+  weapon() { [0, 0.1, 0.2].forEach((d, i) => tone('triangle', 400 + i * 200, 500 + i * 250, 0.12, 0.25, d)); },
+  hit() { noise(0.05, 900, 0.35, 'bandpass'); },
+  death(vol) { tone('sawtooth', 130, 35, 0.7, 0.3 * vol); },
+  click() { noise(0.02, 4000, 0.25, 'highpass'); },
+  nvOn() { tone('sine', 2400, 7000, 0.35, 0.05); noise(0.02, 4000, 0.2, 'highpass'); },
+  suppressed(heavy) { noise(heavy ? 0.12 : 0.07, 1600, heavy ? 0.45 : 0.3, 'bandpass'); noise(0.03, 6000, 0.1, 'highpass'); tone('sine', 160, 60, 0.05, 0.12); },
+  alarm() { [0, 0.18, 0.36].forEach((d, i) => tone('square', 110 * (i + 1), 90 * (i + 1), 0.3, 0.12, d)); },
+  done() { [0, 0.12, 0.24, 0.42].forEach((d, i) => tone('triangle', [392, 494, 587, 784][i], [392, 494, 587, 784][i], 0.3, 0.18, d)); },
+  groan(vol, pan) {
+    if (!actx) return;
+    const t = actx.currentTime, dur = 0.9 + Math.random() * 0.8;
+    const o = actx.createOscillator(); o.type = 'sawtooth';
+    const base = 60 + Math.random() * 50;
+    o.frequency.setValueAtTime(base, t);
+    o.frequency.linearRampToValueAtTime(base * (0.7 + Math.random() * 0.2), t + dur);
+    const lfo = actx.createOscillator(); lfo.frequency.value = 5 + Math.random() * 4;
+    const lg = actx.createGain(); lg.gain.value = 8; lfo.connect(lg).connect(o.frequency);
+    const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500 + Math.random() * 300; f.Q.value = 4;
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.2); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    const p = actx.createStereoPanner(); p.pan.value = pan;
+    o.connect(f).connect(g).connect(p).connect(master);
+    o.start(t); lfo.start(t); o.stop(t + dur); lfo.stop(t + dur);
+  },
+};
+
+// ================================================================ particles & tracers
+const particleGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+const particleMats = {};
+const particles = [];
+function spawnParticles(pos, color, n, speed = 3, size = 1) {
+  const mat = particleMats[color] ||= new THREE.MeshBasicMaterial({ color });
+  const floor = groundHeight(pos.x, pos.z) + 0.05;
+  for (let i = 0; i < n && particles.length < 500; i++) {
+    const m = new THREE.Mesh(particleGeo, mat);
+    m.position.copy(pos); scene.add(m);
+    particles.push({ m, size, floor, v: new THREE.Vector3((Math.random() - .5) * speed, Math.random() * speed * 0.8, (Math.random() - .5) * speed), life: 0.4 + Math.random() * 0.5 });
+  }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.v.y -= 12 * dt;
+    p.m.position.addScaledVector(p.v, dt);
+    if (p.m.position.y < p.floor) { p.m.position.y = p.floor; p.v.multiplyScalar(0.3); p.v.y = 0; }
+    p.life -= dt;
+    p.m.scale.setScalar(Math.min(1, p.life / 0.25) * p.size);
+    if (p.life <= 0) { scene.remove(p.m); particles.splice(i, 1); }
+  }
+}
+const tracers = [];
+function tracer(a, b) {
+  const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
+  const mat = new THREE.LineBasicMaterial({ color: 0xffe0a0, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+  const l = new THREE.Line(geo, mat); scene.add(l);
+  tracers.push({ l, t: 0.06 });
+}
+function updateTracers(dt) {
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    const t = tracers[i];
+    t.t -= dt; t.l.material.opacity = Math.max(0, t.t / 0.06) * 0.55;
+    if (t.t <= 0) { scene.remove(t.l); t.l.geometry.dispose(); t.l.material.dispose(); tracers.splice(i, 1); }
+  }
+}
+
+// ================================================================ players
+// players[] is what zombies and tasks look at: the local player plus remote co-op players
+// (same fields: id, name, pos, alive, flash, nv, look, eye, sprinting).
+const player = { id: 0, name: 'Gracz', local: true, pos: yaw.position, look: new THREE.Vector3(0, 0, -1), eye: new THREE.Vector3() };
+const players = [player];
+// zombies live in the host's world and hunt every living player; clients only show copies of them
+const zombieCanSee = p => p.alive;
+let nextEntityId = 1;   // ids for zombies / pickups, used by the network layer
+// network state (the code that drives it lives in the "co-op" section further down)
+const MAX_PLAYERS = 4, NET_PREFIX = 'mini-zombie-survival-v1-', NET_TIMEOUT = 6000;
+// ---- network settings
+// STUN lets two players behind ordinary home routers find a direct path. Behind stricter networks
+// (mobile internet, carrier-grade NAT, some offices) only a TURN relay works: get one (e.g. a free
+// metered.ca or Cloudflare TURN account) and either list it in `iceServers` or give `turnCredentialsUrl`,
+// an address returning a JSON array of ICE servers (metered.ca's ".../api/v1/turn/credentials?apiKey=..." does).
+// Note: anything written here is visible to every player, as with any browser game.
+const NET_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    // { urls: 'turn:YOUR-TURN-HOST:3478', username: 'USER', credential: 'PASSWORD' },
+  ],
+  turnCredentialsUrl: '',
+  joinTimeout: 15000,   // ms before giving up on reaching a host
+};
+const net = { rtt: 0, kind: '', pingT: 0, joinTimer: 0, public: true, mode: 'solo', peer: null, conns: new Map(), host: null, code: '', ready: false, lastHost: 0, nextId: 1, sendT: 0, taskT: 0, zT: 0, envT: 0, status: '' };
+function nearestPlayer(x, z) {
+  let best = null, bd = Infinity;
+  for (const p of players) {
+    if (!zombieCanSee(p)) continue;
+    const d = Math.hypot(p.pos.x - x, p.pos.z - z);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best ? { p: best, d: bd } : null;
+}
+const game = { threat: 0, taskN: 0, completed: 0, camp: null, deaths: 0, time: 0, nextTaskT: -1 };
+
+// ================================================================ zombies
+// Every zombie in the world lives in zombies[] as data; meshes exist only near players.
+// States: idle (doesn't react to anything) -> waking -> awake (hunts) -> idle again when it loses the players.
+const ZG = {
+  leg: new THREE.BoxGeometry(0.22, 0.8, 0.24).translate(0, -0.4, 0),
+  torso: new THREE.BoxGeometry(0.6, 0.72, 0.32),
+  head: new THREE.BoxGeometry(0.38, 0.38, 0.38),
+  arm: new THREE.BoxGeometry(0.17, 0.68, 0.17).translate(0, -0.34, 0),
+  eye: new THREE.BoxGeometry(0.08, 0.05, 0.02),
+};
+const EYE_TYPES = {
+  normal: { color: 0xff2a10 },
+  runner: { color: 0xffd21a },
+  brute:  { color: 0xff6a00 },
+};
+for (const t of Object.values(EYE_TYPES)) {
+  t.mesh = new THREE.MeshBasicMaterial({ color: t.color, fog: false, toneMapped: false });
+  t.glow = glowMat(t.color, false);
+  t.dim = glowMat(t.color, false, 0.28);
+}
+const SKINS = [0x6d8a5a, 0x7a9a6a, 0x5f7a4f, 0x8a9a70, 0x7f8f6a];
+const CLOTHES = [0x3b4a5a, 0x5a3b3b, 0x4a4a3a, 0x2f3a2f, 0x5c5248, 0x3a3046];
+const MAT_R = 135, DEMAT_R = 170, LOSE_R = 125;
+
+const zombies = [];
+const zombieById = new Map();
+const ZTYPE = ['normal', 'runner', 'brute'];
+let hitMeshes = [], hitDirty = true;
+
+function zombieStats(threat, rng = Math.random, force = null) {
+  const brute = force === 'brute' || (!force && threat >= 2 && rng() < Math.min(0.12, 0.03 * (threat - 1)));
+  const runner = !brute && (force === 'runner' || (!force && rng() < Math.min(0.35, 0.05 + threat * 0.05)));
+  let speed = Math.min(1.8 + threat * 0.12, 3.4) + rng() * 0.5;
+  if (runner) speed *= 1.8;
+  if (brute) speed *= 0.75;
+  return {
+    type: brute ? 'brute' : runner ? 'runner' : 'normal', speed,
+    hp: (100 + threat * 12) * (brute ? 5 : 1), dmg: brute ? 25 + threat * 2 : 10 + threat,
+    scale: brute ? 1.5 : 0.92 + rng() * 0.18,
+  };
+}
+function createZombie(x, z, opts = {}) {
+  const stats = opts.stats || zombieStats(game.threat);
+  const zb = { id: opts.id ?? nextEntityId++, x, z, ...stats, maxHp: stats.hp, state: 'idle', home: opts.home || null, tag: opts.tag || null,
+    facing: opts.facing ?? Math.random() * Math.PI * 2, g: null, dead: false, deadT: 0, walk: Math.random() * 10,
+    atkCd: 0.4, lunge: 0, flash: 0, slow: 0, side: 0, sideT: 0, groanT: 2 + Math.random() * 8, wakeT: 0, arms: 0,
+    // patrol: walk between random points around an anchor (home location or spawn point)
+    patrol: opts.patrol ?? Math.random() < 0.75, ax: opts.ax ?? x, az: opts.az ?? z, pr: opts.pr ?? 45,
+    pspeed: (0.45 + Math.random() * 0.4) * (stats.type === 'brute' ? 0.7 : 1), tx: null, tz: 0, pauseT: Math.random() * 6, stuck: 0 };
+  zombies.push(zb); zombieById.set(zb.id, zb);
+  if (opts.awake) wakeZombie(zb, 0, false);
+  return zb;
+}
+function buildZombieMesh(zb) {
+  const g = new THREE.Group();
+  g.rotation.order = 'YXZ';
+  const skin = new THREE.MeshStandardMaterial({ color: zb.type === 'brute' ? 0x6a7a55 : SKINS[Math.floor(Math.random() * SKINS.length)], roughness: 0.9 });
+  const cloth = new THREE.MeshStandardMaterial({ color: CLOTHES[Math.floor(Math.random() * CLOTHES.length)], roughness: 1 });
+  const pants = new THREE.MeshStandardMaterial({ color: 0x23262e, roughness: 1 });
+  zb.mats = [skin, cloth, pants]; zb.hitMeshes = []; zb.eyes = [];
+  const mesh = (geo, mat, part, parent = g) => {
+    const m = new THREE.Mesh(geo, mat); m.castShadow = true;
+    m.userData = { zombie: zb, part };
+    parent.add(m); zb.hitMeshes.push(m); return m;
+  };
+  zb.legL = new THREE.Group(); zb.legL.position.set(-0.14, 0.8, 0);
+  zb.legR = new THREE.Group(); zb.legR.position.set(0.14, 0.8, 0);
+  mesh(ZG.leg, pants, 'body', zb.legL); mesh(ZG.leg, pants, 'body', zb.legR);
+  zb.torso = mesh(ZG.torso, cloth, 'body'); zb.torso.position.y = 1.16;
+  zb.head = mesh(ZG.head, skin, 'head'); zb.head.position.y = 1.72;
+  const et = EYE_TYPES[zb.type];
+  for (const ex of [-0.09, 0.09]) {
+    const e = new THREE.Mesh(ZG.eye, et.mesh); e.position.set(ex, 0.03, 0.195); zb.head.add(e);
+    const s = new THREE.Sprite(zb.state === 'awake' ? et.glow : et.dim); s.position.set(ex, 0.03, 0.23); zb.head.add(s); zb.eyes.push(s);
+  }
+  zb.armL = new THREE.Group(); zb.armL.position.set(-0.39, 1.47, 0);
+  zb.armR = new THREE.Group(); zb.armR.position.set(0.39, 1.47, 0);
+  mesh(ZG.arm, skin, 'body', zb.armL); mesh(ZG.arm, skin, 'body', zb.armR);
+  g.add(zb.legL, zb.legR, zb.armL, zb.armR);
+  g.scale.setScalar(zb.scale);
+  g.position.set(zb.x, groundHeight(zb.x, zb.z), zb.z);
+  g.rotation.y = zb.facing;
+  scene.add(g);
+  zb.g = g;
+  hitDirty = true;
+}
+function dropZombieMesh(zb) {
+  if (!zb.g) return;
+  scene.remove(zb.g);
+  zb.mats.forEach(m => m.dispose());
+  zb.facing = zb.g.rotation.y;
+  zb.g = null; zb.hitMeshes = null;
+  hitDirty = true;
+}
+function removeZombie(zb) {
+  dropZombieMesh(zb);
+  const i = zombies.indexOf(zb);
+  if (i >= 0) zombies.splice(i, 1);
+  zombieById.delete(zb.id);
+}
+function wakeZombie(zb, delay = 0, chain = true) {
+  if (zb.dead || zb.state !== 'idle') return;
+  zb.state = 'waking'; zb.wakeT = delay; zb.chain = chain;
+}
+function sleepZombie(zb) {
+  zb.state = 'idle';
+  zb.tx = null; zb.pauseT = 3 + Math.random() * 4;
+  if (!zb.home) { zb.ax = zb.x; zb.az = zb.z; zb.pr = 35; }
+  if (zb.eyes) zb.eyes.forEach(e => e.material = EYE_TYPES[zb.type].dim);
+}
+// loud things wake up zombies around them, also ones whose meshes don't exist yet
+function makeNoise(x, z, r) {
+  if (net.mode === 'client') { sendTo(net.host, { t: 'noise', x: r2(x), z: r2(z), r: Math.round(r) }); return; }   // the host wakes them
+  for (const zb of zombies) {
+    if (zb.dead || zb.state !== 'idle') continue;
+    const d = Math.hypot(zb.x - x, zb.z - z);
+    if (d < r) wakeZombie(zb, 0.15 + d / 45 + Math.random() * 0.3);
+  }
+}
+// `by` = id of the player who did it (kills are credited to them)
+function damageZombie(zb, dmg, point, head, by = player.id) {
+  if (zb.dead) return false;
+  zb.flash = 0.08; zb.slow = 0.25;
+  if (zb.mats) zb.mats.forEach(m => m.emissive.setHex(0x661111));
+  spawnParticles(point, 0x7a0a0a, head ? 14 : 6, head ? 4 : 3);
+  // a co-op client only shows the hit; the host applies it and reports the death in its zombie updates
+  if (net.mode === 'client') { sendTo(net.host, { t: 'hit', id: zb.id, d: Math.round(dmg * 10) / 10, h: head ? 1 : 0 }); return false; }
+  zb.hp -= dmg;
+  wakeZombie(zb, 0);
+  if (zb.state === 'waking') zb.wakeT = 0;
+  if (zb.hp <= 0) { killZombie(zb, head, by); return true; }
+  return false;
+}
+function killZombie(zb, head, by = player.id) {
+  zb.dead = true; hitDirty = true;
+  if (by === player.id) { player.kills++; if (head) player.headshots++; }
+  else sendToPlayer(by, { t: 'kill', h: head ? 1 : 0 });
+  const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+  sfx.death(Math.max(0.2, 1 - d / 30));
+  zb.mats.forEach(m => m.emissive.setHex(0));
+  const chance = zb.type === 'brute' ? 1 : 0.2;
+  if (Math.random() < chance) {
+    const type = Math.random() < (player.hp < 50 ? 0.6 : 0.3) ? 'health' : 'ammo';
+    spawnPickup(zb.x, zb.z, type);
+  }
+}
+const settlementLeft = s => zombies.reduce((n, z) => n + (!z.dead && z.home === s ? 1 : 0), 0);
+function isLand(x, z, margin = 1.8) { return groundHeight(x, z) > WATER + margin; }
+function spawnHunter(cx, cz, minR, maxR, opts = {}) {
+  for (let i = 0; i < 30; i++) {
+    const a = Math.random() * Math.PI * 2, r = minR + Math.random() * (maxR - minR);
+    const x = clamp(cx + Math.cos(a) * r, -EDGE, EDGE), z = clamp(cz + Math.sin(a) * r, -EDGE, EDGE);
+    if (!isLand(x, z) || pointInCollider(x, groundHeight(x, z) + 1, z)) continue;
+    if (players.some(p => p.alive && Math.hypot(p.pos.x - x, p.pos.z - z) < minR * 0.8)) continue;
+    return createZombie(x, z, { awake: true, ...opts });
+  }
+  return null;
+}
+// a few sleeping zombies in the woods, created the first time a chunk is visited
+function spawnWanderers(info) {
+  if (net.mode === 'client') return;   // the host owns all zombies
+  const rng = Math.random;
+  let n = rng() < 0.32 + game.threat * 0.04 ? 1 + Math.floor(rng() * (2 + game.threat * 0.3)) : 0;
+  const bx = info.cx * CHUNK, bz = info.cz * CHUNK;
+  for (let k = 0; k < 10 && n > 0; k++) {
+    const x = bx + rng() * CHUNK, z = bz + rng() * CHUNK;
+    if (!isLand(x, z) || nearSpecial(x, z, 25) || Math.abs(x) > EDGE || Math.abs(z) > EDGE) continue;
+    if (players.some(p => Math.hypot(p.pos.x - x, p.pos.z - z) < 70)) continue;
+    createZombie(x, z); n--;
+  }
+}
+function populateSettlement(s, count, threat) {
+  const rng = Math.random;
+  for (let i = 0, tries = 0; i < count && tries < count * 20; tries++) {
+    const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * (s.r - 2);
+    const x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d;
+    if (pointInCollider(x, s.h + 1, z) || nearColliders(x, z, 0.8, _near).length) continue;
+    createZombie(x, z, { home: s, stats: zombieStats(threat, rng), ax: s.x, az: s.z, pr: s.type !== undefined ? s.r + 15 : s.r - 3 }); i++;
+  }
+}
+
+function patrolStep(zb, g, dt) {
+  if (zb.pauseT > 0) { zb.pauseT -= dt; return 0; }
+  if (zb.tx === null) {
+    for (let k = 0; k < 6 && zb.tx === null; k++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * zb.pr;
+      const x = zb.ax + Math.cos(a) * r, z = zb.az + Math.sin(a) * r;
+      if (Math.abs(x) > EDGE || Math.abs(z) > EDGE || !isLand(x, z, 0.5) || pointInCollider(x, groundHeight(x, z) + 1, z)) continue;
+      zb.tx = x; zb.tz = z; zb.stuck = 0;
+    }
+    if (zb.tx === null) { zb.pauseT = 2; return 0; }
+  }
+  const dx = zb.tx - g.position.x, dz = zb.tz - g.position.z, d = Math.hypot(dx, dz);
+  if (d < 0.8) { zb.tx = null; zb.pauseT = 2 + Math.random() * 8; return 0; }
+  const sp = zb.pspeed, ox = g.position.x, oz = g.position.z;
+  const nx = ox + dx / d * sp * dt, nz = oz + dz / d * sp * dt;
+  if (groundHeight(nx, nz) < WATER - 0.3) { zb.tx = null; zb.pauseT = 1; return 0; }
+  g.position.x = nx; g.position.z = nz;
+  collide(g.position, 0.35 * zb.scale);
+  if (Math.hypot(g.position.x - ox, g.position.z - oz) < sp * dt * 0.3 && (zb.stuck += dt) > 1.5) { zb.tx = null; zb.pauseT = 0.5; }
+  let diff = Math.atan2(dx, dz) - g.rotation.y;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  g.rotation.y += diff * Math.min(1, dt * 3);
+  zb.x = g.position.x; zb.z = g.position.z;
+  return sp;
+}
+
+let groanCooldown = 0, matT = 0, senseT = 0;
+const _camPos = new THREE.Vector3();
+function senseCheck() {
+  // Dormant zombies don't react to anything except:
+  //  - a player very close (they hear / smell you, also with night vision), sprinting doubles that,
+  //  - a player right in front of their face,
+  //  - a lit flashlight: nearby, coming towards them, or pointed straight at them.
+  const T = game.threat;
+  for (const zb of zombies) {
+    if (!zb.g || zb.dead || zb.state !== 'idle') continue;
+    const fx = Math.sin(zb.g.rotation.y), fz = Math.cos(zb.g.rotation.y);
+    const zy = zb.g.position.y + 1.6 * zb.scale;
+    for (const p of players) {
+      if (!zombieCanSee(p)) continue;
+      const dx = p.pos.x - zb.x, dz = p.pos.z - zb.z, d = Math.hypot(dx, dz) || 0.01;
+      if (d > 42) continue;
+      if (d < 4 || (p.sprinting && d < 9)) { wakeZombie(zb, 0.1); break; }
+      const facing = (dx * fx + dz * fz) / d;
+      let los = null;
+      const see = () => los ??= lineOfSight(zb.x, zy, zb.z, p.pos.x, p.pos.y + 1.2, p.pos.z);
+      if (d < 10 + T * 0.3 && facing > 0.55 && see()) { wakeZombie(zb, 0.3); break; }
+      if (!p.flash) continue;
+      if (d < 9 + T * 0.3) { wakeZombie(zb, 0.2); break; }
+      if (d < 30 + T && facing > 0.2 && see()) { wakeZombie(zb, 0.3 + Math.random() * 0.3); break; }
+      if (d < 26 + T) {
+        const ex = zb.x - p.eye.x, ey = zy - 0.3 - p.eye.y, ez = zb.z - p.eye.z, el = Math.hypot(ex, ey, ez);
+        const cos = (ex * p.look.x + ey * p.look.y + ez * p.look.z) / el;
+        if (cos > 0.9 && see()) { wakeZombie(zb, 0.25 + Math.random() * 0.3); break; }
+      }
+    }
+  }
+}
+function updateZombies(dt) {
+  if (net.mode === 'client') return updateZombieCopies(dt);
+  if ((matT -= dt) <= 0) {
+    matT = 0.4;
+    for (const zb of zombies) {
+      if (zb.dead) continue;
+      const np = nearestPlayer(zb.x, zb.z), d = np ? np.d : Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+      if (zb.state !== 'idle' && (!np || d > LOSE_R)) sleepZombie(zb);
+      if (!zb.g && d < MAT_R) buildZombieMesh(zb);
+      else if (zb.g && zb.state === 'idle' && d > DEMAT_R) dropZombieMesh(zb);
+    }
+  }
+  if ((senseT -= dt) <= 0) { senseT = 0.2; senseCheck(); }
+
+  const ra = yaw.rotation.y, rcx = Math.cos(ra), rsx = -Math.sin(ra);   // local player's right vector
+  for (let i = zombies.length - 1; i >= 0; i--) {
+    const zb = zombies[i], g = zb.g;
+    if (!g) continue;
+    if (zb.dead) {
+      zb.deadT += dt;
+      g.rotation.x = -Math.min(1, zb.deadT * 2.8) * Math.PI / 2;
+      zb.armL.rotation.x = zb.armR.rotation.x *= 0.95;
+      const fade = Math.max(0, 1 - zb.deadT * 1.5);
+      zb.eyes.forEach(e => { e.scale.multiplyScalar(0.9); e.visible = fade > 0; });
+      if (zb.deadT > 4) g.position.y -= dt * 0.25;
+      if (zb.deadT > 7) removeZombie(zb);
+      continue;
+    }
+    if (zb.flash > 0 && (zb.flash -= dt) <= 0) zb.mats.forEach(m => m.emissive.setHex(0));
+
+    if (zb.state === 'waking' && (zb.wakeT -= dt) <= 0) {
+      zb.state = 'awake';
+      zb.eyes.forEach(e => e.material = EYE_TYPES[zb.type].glow);
+      const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+      if (d < 40 && groanCooldown <= 0) { sfx.groan(0.4 * (1 - d / 40), 0); groanCooldown = 0.3; }
+      if (zb.chain) for (const o of zombies) if (o !== zb && o.state === 'idle' && !o.dead && Math.hypot(o.x - zb.x, o.z - zb.z) < 10) wakeZombie(o, 0.4 + Math.random() * 0.8);
+    }
+
+    const np = zb.state === 'awake' ? nearestPlayer(zb.x, zb.z) : null;
+    let sp = 0, dist = Infinity, dx = 0, dz = 0;
+    if (np) {
+      const px = np.p.pos.x, pz = np.p.pos.z;
+      dx = px - g.position.x; dz = pz - g.position.z;
+      dist = Math.hypot(dx, dz) || 0.001;
+      let mx = dx / dist, mz = dz / dist;
+      if (zb.side) {
+        mx += -dz / dist * zb.side * 1.3; mz += dx / dist * zb.side * 1.3;
+        if ((zb.sideT -= dt) <= 0) zb.side = 0;
+      }
+      for (const o of zombies) {
+        if (o === zb || o.dead || !o.g || o.state !== 'awake') continue;
+        const ox = g.position.x - o.g.position.x, oz = g.position.z - o.g.position.z, d2 = ox * ox + oz * oz;
+        const min = 0.45 * (zb.scale + o.scale);
+        if (d2 < min * min && d2 > 1e-6) { const d = Math.sqrt(d2); mx += ox / d * (min - d) * 4; mz += oz / d * (min - d) * 4; }
+      }
+      const ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml;
+
+      const reach = 1.05 * zb.scale;
+      sp = zb.speed * (zb.slow > 0 ? 0.35 : 1);
+      if (dist < reach) sp = 0;
+      const ox = g.position.x, oz = g.position.z;
+      let nx = ox + mx * sp * dt, nz = oz + mz * sp * dt;
+      if (groundHeight(nx, nz) < WATER - 0.9) { nx = ox; nz = oz; }
+      g.position.x = nx; g.position.z = nz;
+      collide(g.position, 0.35 * zb.scale);
+      dx = px - g.position.x; dz = pz - g.position.z;
+      const nd = Math.hypot(dx, dz), minD = 0.75 * zb.scale;
+      if (nd < minD && nd > 1e-4) { g.position.x = px - dx / nd * minD; g.position.z = pz - dz / nd * minD; }
+      const moved = Math.hypot(g.position.x - ox, g.position.z - oz);
+      if (sp > 0 && moved < sp * dt * 0.3 && !zb.side) { zb.side = Math.random() < 0.5 ? -1 : 1; zb.sideT = 0.7 + Math.random() * 0.8; }
+
+      const target = sp > 0 ? Math.atan2(mx, mz) : Math.atan2(dx, dz);
+      let diff = target - g.rotation.y;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      g.rotation.y += diff * Math.min(1, dt * 8);
+
+      zb.atkCd -= dt;
+      if (dist < reach + 0.35 && np.p.alive) {
+        if (zb.atkCd <= 0) { if (np.p.local) hurtPlayer(zb.dmg); else sendToPlayer(np.p.id, { t: 'hurt', d: zb.dmg }); zb.atkCd = 1.0; zb.lunge = 0.3; }
+      } else zb.atkCd = Math.max(zb.atkCd, 0.35);
+      zb.x = g.position.x; zb.z = g.position.z;
+    } else if (zb.state === 'idle' && zb.patrol) sp = patrolStep(zb, g, dt);
+    zb.slow -= dt;
+
+    animateZombie(zb, g, sp, dt, rcx, rsx);
+  }
+}
+function animateZombie(zb, g, sp, dt, rcx, rsx) {
+  // animation: idle zombies hang their arms and sway, awake ones reach forward
+  zb.arms += ((zb.state === 'awake' ? 1 : 0) - zb.arms) * Math.min(1, dt * 4);
+  zb.walk += dt * (sp * 2.6 + (zb.state === 'awake' ? 0.5 : 0.25));
+  const s = Math.sin(zb.walk), ls = Math.min(1, sp);
+  zb.legL.rotation.x = s * 0.6 * ls;
+  zb.legR.rotation.x = -s * 0.6 * ls;
+  let armX = -0.12 + (-1.33 + Math.sin(zb.walk * 0.5) * 0.12) * zb.arms;
+  if (zb.lunge > 0) { zb.lunge -= dt; armX -= Math.sin((1 - zb.lunge / 0.3) * Math.PI) * 0.8; }
+  zb.armL.rotation.x = armX + Math.sin(zb.walk * 0.7) * 0.1;
+  zb.armR.rotation.x = armX - Math.sin(zb.walk * 0.7) * 0.1;
+  zb.head.rotation.z = Math.sin(zb.walk * 0.45) * 0.18;
+  zb.head.rotation.x = 0.45 * (1 - zb.arms);
+  g.rotation.z = Math.sin(zb.walk * 0.6) * 0.04 * (1 - zb.arms);
+  g.position.y = groundHeight(g.position.x, g.position.z) + Math.abs(Math.sin(zb.walk)) * 0.04 * ls;
+
+  const pd = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+  const eyeS = zb.state === 'awake' ? Math.max(0.32, pd * 0.014) * (zb.type === 'brute' ? 1.3 : 1) / zb.scale : 0.22;
+  for (const e of zb.eyes) e.scale.set(eyeS, eyeS, 1);
+
+  if ((zb.groanT -= dt) <= 0) {
+    zb.groanT = 4 + Math.random() * 8;
+    const range = zb.state === 'awake' ? 35 : 14;
+    if (pd < range && groanCooldown <= 0) {
+      const ddx = zb.x - yaw.position.x, ddz = zb.z - yaw.position.z;
+      const pan = Math.max(-1, Math.min(1, (ddx * rcx + ddz * rsx) / pd));
+      sfx.groan((zb.state === 'awake' ? 0.35 : 0.12) * (1 - pd / range), pan); groanCooldown = 0.5;
+    }
+  }
+}
+
+// ---- co-op client: copies of the host's zombies, shown slightly in the past and blended between updates
+const ZSYNC_R = 150, ZINTERP = 150;
+function updateZombieCopies(dt) {
+  if ((matT -= dt) <= 0) {
+    matT = 0.4;
+    for (const zb of zombies) {
+      if (zb.dead) continue;
+      const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+      if (!zb.g && d < MAT_R) buildZombieMesh(zb);
+      else if (zb.g && d > DEMAT_R) dropZombieMesh(zb);
+    }
+  }
+  const now = performance.now(), rt = now - ZINTERP;
+  const ra = yaw.rotation.y, rcx = Math.cos(ra), rsx = -Math.sin(ra);
+  for (let i = zombies.length - 1; i >= 0; i--) {
+    const zb = zombies[i];
+    if (now - zb.seenAt > 1500) { removeZombie(zb); continue; }   // the host stopped sending it (gone or out of range)
+    const b = zb.nb;
+    let a = b[0], c = b[b.length - 1], k = 1;
+    for (let j = 0; j < b.length - 1; j++) if (b[j].at <= rt && b[j + 1].at >= rt) { a = b[j]; c = b[j + 1]; k = (rt - a.at) / Math.max(1, c.at - a.at); break; }
+    if (rt < b[0].at) { a = c = b[0]; k = 1; }
+    const ox = zb.x, oz = zb.z;
+    zb.x = a.x + (c.x - a.x) * k; zb.z = a.z + (c.z - a.z) * k;
+    const g = zb.g;
+    if (!g) continue;
+    if (zb.dead) {
+      zb.deadT += dt;
+      g.rotation.x = -Math.min(1, zb.deadT * 2.8) * Math.PI / 2;
+      zb.armL.rotation.x = zb.armR.rotation.x *= 0.95;
+      zb.eyes.forEach(e => { e.scale.multiplyScalar(0.9); e.visible = zb.deadT < 0.66; });
+      if (zb.deadT > 4) g.position.y -= dt * 0.25;
+      continue;
+    }
+    if (zb.flash > 0 && (zb.flash -= dt) <= 0) zb.mats.forEach(m => m.emissive.setHex(0));
+    g.position.x = zb.x; g.position.z = zb.z;
+    g.rotation.y = lerpAng(a.ry, c.ry, k);
+    const sp = dt > 0 ? Math.min(8, Math.hypot(zb.x - ox, zb.z - oz) / dt) : 0;
+    zb.slow -= dt;
+    animateZombie(zb, g, sp, dt, rcx, rsx);
+  }
+}
+// zombie update from the host: flat list of [id, x, z, rotation, state, type, scale] per zombie
+// state: 0 idle, 1 waking, 2 awake, 3 dead, +4 = attacking right now
+function applyZombies(L) {
+  const now = performance.now();
+  for (let i = 0; i + 6 < L.length; i += 7) {
+    const id = L[i], x = L[i + 1], z = L[i + 2], ry = L[i + 3], st = L[i + 4], s3 = st & 3;
+    let zb = zombieById.get(id);
+    if (!zb) {
+      if (s3 === 3) continue;   // don't create corpses of zombies killed out of sight
+      zb = createZombie(x, z, { id, patrol: false, facing: ry, stats: { type: ZTYPE[L[i + 5]] || 'normal', speed: 0, hp: 1, dmg: 0, scale: L[i + 6] } });
+      zb.nb = [];
+    }
+    zb.seenAt = now;
+    zb.nb.push({ at: now, x, z, ry });
+    if (zb.nb.length > 6) zb.nb.shift();
+    if (s3 === 3) {
+      if (!zb.dead) {
+        zb.dead = true; zb.deadT = 0; hitDirty = true;
+        if (zb.mats) zb.mats.forEach(m => m.emissive.setHex(0));
+        sfx.death(Math.max(0.2, 1 - Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z) / 30));
+      }
+      continue;
+    }
+    const awake = s3 === 2;
+    if (awake !== (zb.state === 'awake')) {
+      zb.state = awake ? 'awake' : 'idle';
+      if (zb.eyes) zb.eyes.forEach(e => e.material = EYE_TYPES[zb.type][awake ? 'glow' : 'dim']);
+      const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+      if (awake && d < 40 && groanCooldown <= 0) { sfx.groan(0.4 * (1 - d / 40), 0); groanCooldown = 0.3; }
+    }
+    if (st & 4) { if (!zb.atk) zb.lunge = 0.3; zb.atk = 1; } else zb.atk = 0;
+  }
+}
+
+// spawn director: the higher the threat, the more often awake hunters show up around the players
+const director = { t: 40 };
+function updateDirector(dt) {
+  const targets = players.filter(p => p.alive);
+  if (net.mode === 'client' || game.threat < 1 || !targets.length) return;
+  if ((director.t -= dt) > 0) return;
+  director.t = Math.max(9, 50 - game.threat * 6) * (0.7 + Math.random() * 0.6) / Math.sqrt(targets.length);
+  const awake = zombies.filter(z => !z.dead && z.state !== 'idle').length;
+  if (awake >= (4 + game.threat * 2) * Math.sqrt(targets.length)) return;
+  const tp = targets[Math.floor(Math.random() * targets.length)];
+  if (game.camp && Math.hypot(tp.pos.x - game.camp.x, tp.pos.z - game.camp.z) < game.camp.r) return;
+  const n = 1 + Math.floor(Math.random() * Math.min(4, 1 + game.threat * 0.5));
+  const a = (tp.local ? yaw.rotation.y : tp.yaw) + Math.PI + (Math.random() - 0.5) * 2;   // mostly from behind
+  for (let i = 0; i < n; i++) {
+    const cx = tp.pos.x - Math.sin(a) * 75, cz = tp.pos.z - Math.cos(a) * 75;
+    spawnHunter(cx, cz, 0, 18);
+  }
+}
+
+// ================================================================ pickups
+const pickups = [];
+const ammoMat = new THREE.MeshStandardMaterial({ color: 0x4f5a2a, roughness: 0.7, emissive: 0x1a1d08 });
+const ammoStripe = new THREE.MeshBasicMaterial({ color: 0xffcc33 });
+const medMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.6, emissive: 0x222222 });
+const crossMat = new THREE.MeshBasicMaterial({ color: 0xe02020 });
+function spawnPickup(x, z, type, weapon = -1, permanent = false, id = null) {
+  const g = new THREE.Group();
+  let glowColor = 0xffcc33;
+  if (type === 'ammo') {
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.3), ammoMat));
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.51, 0.06, 0.31), ammoStripe));
+  } else if (type === 'health') {
+    glowColor = 0xff4040;
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.2), medMat));
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.21), crossMat));
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.26, 0.21), crossMat));
+  } else if (type === 'nv') {
+    glowColor = 0x40ff60;
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.12), MAT.black));
+    for (const x of [-0.09, 0.09]) {
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.16, 12), MAT.black); t.rotation.x = Math.PI / 2; t.position.set(x, 0, -0.12); g.add(t);
+      const l = new THREE.Mesh(new THREE.CircleGeometry(0.04, 12), new THREE.MeshBasicMaterial({ color: 0x40ff60 })); l.position.set(x, 0, -0.205); l.rotation.y = Math.PI; g.add(l);
+    }
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.03, 0.2), MAT.dark));
+  } else {
+    const m = BUILD[WEAPONS[weapon].id](); m.scale.setScalar(2.2); m.rotation.z = 0.3; g.add(m);
+  }
+  const glow = new THREE.Sprite(glowMat(glowColor)); glow.scale.setScalar(type === 'weapon' ? 2.2 : 1.4); g.add(glow);
+  const y0 = groundHeight(x, z) + 0.6;
+  g.position.set(x, y0, z);
+  scene.add(g);
+  const pk = { id: id ?? nextEntityId++, g, type, weapon, t: 0, y0, permanent: permanent || type === 'weapon', owner: null, pending: 0 };
+  pickups.push(pk);
+  if (net.mode === 'host' && net.conns.size) broadcast({ t: 'pk', l: [pickupRow(pk)] });
+  return pk;
+}
+function removePickup(p) {
+  const i = pickups.indexOf(p);
+  if (i < 0) return;
+  scene.remove(p.g); pickups.splice(i, 1);
+  if (net.mode === 'host' && net.conns.size) broadcast({ t: 'pkx', id: p.id });
+}
+const canTake = p => p.type === 'weapon' || (p.type === 'nv' ? !inv.nv : p.type === 'health' ? player.hp < 100 :
+  WEAPONS.some((w, i) => inv.owned[i] && w.max !== Infinity && inv.reserve[i] < w.max));
+function applyPickup(type, weapon) {
+  if (type === 'ammo') { giveAmmo(1); notice('+ amunicja'); sfx.pickup(); }
+  else if (type === 'health') { player.hp = Math.min(100, player.hp + 30); notice('+30 zdrowia'); sfx.pickup(); }
+  else if (type === 'nv') { inv.nv = true; notice('Znaleziono noktowizor!  [N] włącz'); sfx.weapon(); }
+  else if (WEAPONS[weapon]) { pickWeapon(weapon); sfx.weapon(); }
+}
+function updatePickups(dt) {
+  for (let i = pickups.length - 1; i >= 0; i--) {
+    const p = pickups[i];
+    p.t += dt;
+    const d = Math.hypot(p.g.position.x - yaw.position.x, p.g.position.z - yaw.position.z);
+    if (d > 150) continue;
+    p.g.rotation.y += dt * 2;
+    p.g.position.y = p.y0 + Math.sin(p.t * 3) * 0.1;
+    const temp = !p.permanent;
+    p.g.visible = !temp || p.t < 20 || Math.floor(p.t * 8) % 2 === 0;
+    let take = false;
+    p.pending -= dt;
+    if (d < 1.4 && Math.abs(p.g.position.y - yaw.position.y - 0.6) < 1.6 && player.alive && p.pending <= 0 && canTake(p)) {
+      // in co-op the host decides who got it first
+      if (net.mode === 'client') { sendTo(net.host, { t: 'take', id: p.id }); p.pending = 1; }
+      else { applyPickup(p.type, p.weapon); take = true; }
+    }
+    if (take || (temp && p.t > 25)) removePickup(p);
+  }
+}
+function spawnPOILoot(p) {
+  p.lootSpawned = true;
+  const spots = p.lootSpots.slice(), got = [];
+  if (p.weapon > 0 && spots.length) { const q = spots.shift(); got.push(spawnPickup(q.x, q.z, 'weapon', p.weapon)); }
+  p.loot.forEach((t, i) => { const q = spots[i]; if (q) got.push(spawnPickup(q.x, q.z, t, -1, true)); });
+  got.forEach(k => k.owner = p);
+  p.lootCount = got.length;
+}
+let poiT = 0;
+function updatePOIs(dt) {
+  if ((poiT -= dt) > 0) return;
+  poiT = 0.4;
+  const P = yaw.position;
+  for (const p of pois) {
+    const d = Math.hypot(p.x - P.x, p.z - P.z);
+    p.group.visible = d < 430;
+    // loot appears when anyone gets near (the host makes it and shares it)
+    if (state !== 'menu' && net.mode !== 'client' && !p.lootSpawned && players.some(q => Math.hypot(p.x - q.pos.x, p.z - q.pos.z) < 430)) spawnPOILoot(p);
+    if (state !== 'playing') continue;
+    if (!p.found && d < p.r + 30) { p.found = true; notice(`Odkryto: ${p.name}`); }
+    if (net.mode !== 'client' && p.found && !p.cleared && settlementLeft(p) === 0) {
+      p.cleared = true; sfx.pickup(); notice(`${p.name} — oczyszczone`);
+      if (Math.random() < 0.6) spawnPickup(p.x, p.z, Math.random() < 0.5 ? 'ammo' : 'health');
+    }
+  }
+}
+function placeSettlementLoot(s) {
+  const spots = s.lootSpots, got = [];
+  if (spots[0]) got.push(spawnPickup(spots[0].x, spots[0].z, 'weapon', s.weapon));
+  if (spots[1]) got.push(spawnPickup(spots[1].x, spots[1].z, 'ammo', -1, true));
+  if (spots[2]) got.push(spawnPickup(spots[2].x, spots[2].z, 'health', -1, true));
+  if (spots[3]) got.push(spawnPickup(spots[3].x, spots[3].z, 'ammo', -1, true));
+  got.forEach(k => k.owner = s);
+  s.lootCount = got.length;
+}
+
+// ---- respawning: locations fill up with zombies again once every player is a few hundred metres away,
+// and their loot comes back once everyone is a few kilometres away
+const ZOMBIE_RESPAWN_DIST = 400, LOOT_RESPAWN_DIST = 2500;
+const locations = () => settlements.concat(pois);
+let respawnT = 0;
+function updateRespawns(dt) {
+  if ((respawnT -= dt) > 0) return;
+  respawnT = 2;
+  const farFrom = (L, d) => players.every(p => Math.hypot(p.pos.x - L.x, p.pos.z - L.z) > d);
+  for (const L of locations()) {
+    const isPOI = L.type !== undefined;
+    const ours = !isPOI && (L.claimed || L.cleared);   // the camp and outposts stay clear
+    if (net.mode !== 'client' && L.pop && !ours && farFrom(L, ZOMBIE_RESPAWN_DIST)) {
+      const want = L.pop + Math.floor(game.threat / 2);
+      const missing = want - settlementLeft(L);
+      if (missing > 0) {
+        populateSettlement(L, missing, game.threat + (L.tough ? 1 : 0));
+        if (isPOI) L.cleared = false;
+      }
+    }
+    if (L.lootCount && farFrom(L, LOOT_RESPAWN_DIST)) {
+      const left = pickups.filter(k => k.owner === L);
+      if (left.length < L.lootCount) {
+        left.forEach(removePickup);
+        if (isPOI) L.lootSpawned = false;   // comes back when someone gets near again
+        else placeSettlementLoot(L);
+      }
+    }
+  }
+}
+
+// ================================================================ interactables ([E])
+const interactables = [];   // { x, y, z, r, label(), hold, active(), use() }
+let holdT = 0, eLatch = false, curInteract = null;
+function updateInteract(dt) {
+  curInteract = null;
+  if (player.alive) {
+    let bd = Infinity;
+    for (const it of interactables) {
+      if (!it.active()) continue;
+      const d = Math.hypot(it.x - yaw.position.x, it.z - yaw.position.z);
+      if (d < it.r && d < bd && Math.abs(it.y - yaw.position.y) < 3) { bd = d; curInteract = it; }
+    }
+  }
+  if (!keys.KeyE) eLatch = false;
+  if (curInteract && keys.KeyE && !eLatch) {
+    holdT += dt;
+    if (holdT >= curInteract.hold) { holdT = 0; eLatch = true; curInteract.use(player); }
+  } else holdT = 0;
+}
+
+// ================================================================ grenades
+const grenades = [];
+const grenadeGeo = new THREE.SphereGeometry(0.07, 10, 8);
+const grenadeMat = new THREE.MeshStandardMaterial({ color: 0x3a4422, roughness: 0.6, emissive: 0x221100 });
+// visual: another player's grenade (its owner deals the damage and makes the noise)
+function launchGrenade(from, dir, visual = false) {
+  const m = new THREE.Mesh(grenadeGeo, grenadeMat);
+  m.position.copy(from); scene.add(m);
+  grenades.push({ m, v: dir.clone().multiplyScalar(32).add(V(0, 2.5, 0)), t: 0, visual });
+}
+function updateGrenades(dt) {
+  for (let i = grenades.length - 1; i >= 0; i--) {
+    const gr = grenades[i], p = gr.m.position;
+    gr.t += dt;
+    gr.v.y -= 14 * dt;
+    p.addScaledVector(gr.v, dt);
+    let boom = p.y <= groundHeight(p.x, p.z) + 0.08 || gr.t > 6 || pointInCollider(p.x, p.y, p.z);
+    if (!boom) for (const zb of zombies) {
+      if (zb.dead || !zb.g) continue;
+      if (Math.hypot(zb.g.position.x - p.x, zb.g.position.z - p.z) < 0.5 * zb.scale && p.y - zb.g.position.y < 2 * zb.scale && p.y > zb.g.position.y) { boom = true; break; }
+    }
+    if (boom) { explode(p.clone(), gr.visual); scene.remove(gr.m); grenades.splice(i, 1); }
+  }
+}
+function explode(p, visual = false) {
+  p.y = Math.max(p.y, groundHeight(p.x, p.z) + 0.2);
+  const dp = p.distanceTo(yaw.position);
+  sfx.boom(Math.max(0.15, 1 - dp / 60));
+  spawnParticles(p, 0xff8a20, 30, 9, 2);
+  spawnParticles(p, 0xffd060, 15, 6, 1.5);
+  spawnParticles(p, 0x333333, 20, 6, 2.5);
+  boomLight.position.copy(p).y += 1; boomLight.intensity = 150;
+  player.shake = Math.max(player.shake, 0.7 * Math.max(0, 1 - dp / 25));
+  if (visual) return;
+  makeNoise(p.x, p.z, 75);
+  const R = 5.5;
+  const c = new THREE.Vector3();
+  for (const zb of zombies) {
+    if (zb.dead || !zb.g) continue;
+    c.copy(zb.g.position).y += 1;
+    const d = c.distanceTo(p);
+    if (d < R) {
+      damageZombie(zb, 230 * (1 - d / R) + 40, c, false);
+      zb.slow = 1;
+    }
+  }
+  const pd = V(yaw.position.x, yaw.position.y + 1, yaw.position.z).distanceTo(p);
+  if (pd < 4.5) hurtPlayer(50 * (1 - pd / 4.5));
+  player.shake = Math.max(player.shake, 0.7 * Math.max(0, 1 - dp / 25));
+}
+
+// ================================================================ player & inventory
+// start: baseball bat and a pistol with a little ammo; everything else (night vision too) must be found
+const START_WEAPONS = [0, 1];
+const inv = { owned: [], ammo: [], reserve: [], cur: 0, switchT: 0, nv: false };
+function resetPlayer() {
+  Object.assign(player, { hp: 100, alive: true, vy: 0, onGround: true, reloading: 0, fireCd: 0, flash: true, nv: false, supp: false, sprinting: false, carry: 0,
+    kills: 0, headshots: 0, bob: 0, recoil: 0, hurt: 0, shake: 0, aimK: 0 });
+  WEAPONS.forEach((w, i) => {
+    const own = START_WEAPONS.includes(i);
+    inv.owned[i] = own; inv.ammo[i] = w.mag; inv.reserve[i] = w.melee ? Infinity : own ? w.start : 0;
+  });
+  inv.nv = false;
+  equip(1, true);
+  yaw.rotation.set(0, 0, 0); pitch.rotation.set(0, 0, 0);
+}
+function equip(i, force = false) {
+  if (!inv.owned[i] || (i === inv.cur && !force)) return;
+  inv.cur = i; player.reloading = 0; inv.switchT = force ? 0 : 0.35;
+  gunModels.forEach((m, k) => m.visible = k === i);
+  updateMuzzle();
+  if (!force) sfx.swap();
+}
+function updateMuzzle() {
+  const ud = gunModels[inv.cur].userData;
+  muzzleFlash.position.copy(ud.muzzle);
+  if (player.supp && ud.supp) muzzleFlash.position.z -= ud.suppLen;
+  muzzleLight.position.copy(muzzleFlash.position);
+  gunModels.forEach(m => { if (m.userData.supp) m.userData.supp.visible = !!player.supp; });
+}
+function setSupp(on) {
+  player.supp = on;
+  updateMuzzle();
+  sfx.swap();
+  notice(on ? 'Tłumik założony: strzały ciche, ale -20% obrażeń' : 'Tłumik zdjęty');
+}
+function cycleWeapon(dir) {
+  for (let k = 1; k <= WEAPONS.length; k++) {
+    const i = (inv.cur + dir * k + WEAPONS.length * 2) % WEAPONS.length;
+    if (inv.owned[i]) { equip(i); return; }
+  }
+}
+function pickWeapon(i) {
+  const w = WEAPONS[i];
+  const had = inv.owned[i];
+  inv.owned[i] = true;
+  inv.reserve[i] = Math.min(w.max, inv.reserve[i] + w.start);
+  if (!had) inv.ammo[i] = w.mag;
+  notice(had ? `+ amunicja: ${w.name}` : `Nowa broń: ${w.name}  [${i + 1}]`);
+  equip(i);
+}
+function giveAmmo(mult) {
+  let any = false;
+  WEAPONS.forEach((w, i) => {
+    if (!inv.owned[i] || w.max === Infinity || inv.reserve[i] >= w.max) return;
+    inv.reserve[i] = Math.min(w.max, inv.reserve[i] + Math.ceil(w.pick * mult)); any = true;
+  });
+  return any;
+}
+function setFlash(on) {
+  if (on && player.nv) setNV(false, true);
+  player.flash = on;
+  flashlight.intensity = on ? FLASH_I : 0;
+  sfx.click();
+}
+// night vision: you see in the dark without giving yourself away with light
+const NV_FILTER = 'grayscale(1) sepia(1) hue-rotate(62deg) saturate(3.2) brightness(1.05) contrast(1.2)';
+function setNV(on, quiet = false) {
+  if (on && !inv.nv) { notice('Nie masz noktowizora — szukaj w bazach wojskowych'); sfx.empty(); return; }
+  if (on && player.flash) setFlash(false);
+  player.nv = on;
+  renderer.domElement.style.filter = on ? NV_FILTER : '';
+  renderer.toneMappingExposure = on ? 4 : 1;
+  hemiLight.intensity = on ? 2.4 : 0.7;
+  scene.fog.density = on ? 0.0095 : 0.0135;
+  scene.background.setHex(on ? 0x18212c : FOG_COLOR);
+  nvEl.style.display = on ? 'block' : 'none';
+  if (!quiet) on ? sfx.nvOn() : sfx.click();
+}
+
+const keys = {};
+let mouseDown = false, rightDown = false, triggerQueued = false, mapOpen = false;
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (state !== 'playing') return;
+  if (e.code === 'KeyR') reload();
+  if (/^Digit[1-6]$/.test(e.code)) equip(+e.code[5] - 1);
+  if (e.code === 'KeyQ') cycleWeapon(-1);
+  if (e.code === 'KeyF' && !e.repeat) setFlash(!player.flash);
+  if (e.code === 'KeyN' && !e.repeat) setNV(!player.nv);
+  if (e.code === 'KeyX' && !e.repeat) setSupp(!player.supp);
+  if (e.code === 'KeyM' && !e.repeat) { mapOpen = !mapOpen; mapEl.style.display = mapOpen ? 'block' : 'none'; }
+  if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('mousedown', e => {
+  if (e.button === 0) { mouseDown = true; triggerQueued = true; }
+  if (e.button === 2) rightDown = true;
+});
+addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.button === 2) rightDown = false; });
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('wheel', e => { if (state === 'playing') cycleWeapon(e.deltaY > 0 ? 1 : -1); });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = rightDown = false; });
+document.addEventListener('mousemove', e => {
+  if (state !== 'playing' || document.pointerLockElement !== renderer.domElement) return;
+  const s = SENS * camera.fov / BASE_FOV;
+  yaw.rotation.y -= e.movementX * s;
+  pitch.rotation.x = Math.max(-1.5, Math.min(1.5, pitch.rotation.x - e.movementY * s));
+});
+
+function reload() {
+  const i = inv.cur, w = WEAPONS[i];
+  if (w.melee) return;
+  if (player.reloading > 0 || inv.switchT > 0 || inv.ammo[i] === w.mag || inv.reserve[i] <= 0) return;
+  player.reloading = w.reload;
+  sfx.reload(w.reload);
+}
+
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const tmpV = new THREE.Vector3(), tmpDir = new THREE.Vector3();
+let moving = false, aiming = false, hitmarkerT = 0;
+
+// baseball bat: a swing, and the blow lands a moment later on whatever is in front within reach
+function swingBat(w) {
+  player.fireCd = w.delay; player.swing = 1; player.swingHit = 0.14;
+  sfx.swing();
+  netSend({ t: 'shot', w: inv.cur, s: 0, o: v3(yaw.position), e: [] });
+}
+function batHit(w) {
+  if (!player.alive) return;
+  if (hitDirty) { hitMeshes = zombies.filter(z => !z.dead && z.g).flatMap(z => z.hitMeshes); hitDirty = false; }
+  yaw.updateMatrixWorld(true);
+  // zombie meshes only get world positions when a frame is drawn: refresh the close ones
+  for (const z of zombies) if (z.g && !z.dead && Math.abs(z.x - yaw.position.x) < 5 && Math.abs(z.z - yaw.position.z) < 5) z.g.updateMatrixWorld(true);
+  let best = null;
+  raycaster.far = w.reach;
+  for (const x of [0, -0.15, 0.15, -0.3, 0.3]) for (const y of [0, -0.15, 0.12]) {
+    ndc.set(x, y);
+    raycaster.setFromCamera(ndc, camera);
+    const h = raycaster.intersectObjects(hitMeshes, false).find(h => !h.object.userData.zombie.dead);
+    if (h && (!best || h.distance < best.distance - 0.05)) best = h;
+  }
+  raycaster.far = 220;
+  if (!best) return;
+  const ray = raycaster.ray;
+  if (raycastWorld(camera.getWorldPosition(tmpV), best.point.clone().sub(tmpV).normalize(), best.distance).dist < best.distance - 0.1) return;   // a wall in the way
+  const zb = best.object.userData.zombie, head = best.object.userData.part === 'head';
+  damageZombie(zb, w.dmg * (head ? w.headMul : 1), best.point, head);
+  sfx.thud(); hitmarkerT = 0.12; hitmarkerEl.classList.toggle('head', head);
+  player.shake = Math.max(player.shake, 0.12);
+  makeNoise(yaw.position.x, yaw.position.z, w.noise);
+}
+
+function fire() {
+  const i = inv.cur, w = WEAPONS[i];
+  if (player.reloading > 0 || inv.switchT > 0) return;
+  if (w.melee) { swingBat(w); return; }
+  if (inv.ammo[i] <= 0) {
+    sfx.empty(); player.fireCd = 0.3;
+    if (inv.reserve[i] > 0) reload();
+    return;
+  }
+  inv.ammo[i]--;
+  player.fireCd = w.delay;
+  player.recoil = 1;
+  const supp = player.supp && !w.projectile;
+  supp ? sfx.suppressed(w.pellets > 1 || w.id === 'sniper') : sfx[w.snd]();
+  makeNoise(yaw.position.x, yaw.position.z, supp ? Math.max(6, w.noise * SUPP_NOISE) : w.noise);
+  muzzleFlash.visible = true; muzzleFlash.rotation.z = Math.random() * Math.PI;
+  muzzleFlash.scale.setScalar((w.id === 'shotgun' || w.id === 'sniper' ? 1.6 : w.id === 'pistol' ? 0.8 : 1) * (supp ? 0.35 : 1));
+  muzzleLight.intensity = supp ? 1.5 : 7;
+  pitch.rotation.x = Math.min(1.5, pitch.rotation.x + w.kick * (aiming ? 0.6 : 1));
+  yaw.rotation.y += (Math.random() - 0.5) * w.kick * 0.5;
+
+  yaw.updateMatrixWorld(true);
+  muzzleFlash.getWorldPosition(tmpV);
+  camera.getWorldDirection(tmpDir);
+
+  if (w.projectile) {
+    const from = tmpV.clone().addScaledVector(tmpDir, 0.1);
+    launchGrenade(from, tmpDir);
+    netSend({ t: 'gl', o: v3(from), v: v3(tmpDir, 3) });
+    return;
+  }
+  const ends = [];
+
+  if (hitDirty) { hitMeshes = zombies.filter(z => !z.dead && z.g).flatMap(z => z.hitMeshes); hitDirty = false; }
+  const spread = (aiming ? w.aimSpread : w.spread) + (moving ? w.moveSpread * (aiming ? 0.5 : 1) : 0) + (player.onGround ? 0 : 0.05);
+  let anyHit = false, anyHead = false;
+  raycaster.far = 220;
+  for (let p = 0; p < w.pellets; p++) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
+    ndc.set(Math.cos(a) * r, Math.sin(a) * r * camera.aspect);
+    raycaster.setFromCamera(ndc, camera);
+    const ray = raycaster.ray;
+    const wh = raycastWorld(ray.origin, ray.direction, 220);
+    const hits = raycaster.intersectObjects(hitMeshes, false);
+    let pierced = 0, end = null;
+    const seen = new Set();
+    for (const h of hits) {
+      if (h.distance > wh.dist) break;
+      const zb = h.object.userData.zombie;
+      if (seen.has(zb) || zb.dead) continue;
+      seen.add(zb);
+      const head = h.object.userData.part === 'head';
+      let dmg = w.dmg * (head ? w.headMul : 1) * (supp ? SUPP_DMG : 1);
+      if (w.falloff && h.distance > w.falloff) dmg *= 0.35;
+      if (pierced > 0) dmg *= 0.75;
+      damageZombie(zb, dmg, h.point, head);
+      anyHit = true; anyHead ||= head;
+      pierced++;
+      if (pierced >= (w.pierce || 1)) { end = h.point; break; }
+    }
+    if (!end) {
+      end = ray.at(Math.min(wh.dist, 150), new THREE.Vector3());
+      if (wh.kind) spawnParticles(end, wh.kind === 'ground' ? 0x3a3326 : 0xcfc0a0, w.pellets > 1 ? 2 : 5, 2.5);
+    }
+    if (p < 4) { tracer(tmpV, end); ends.push(v3(end)); }
+  }
+  netSend({ t: 'shot', w: i, s: supp ? 1 : 0, o: v3(tmpV), e: ends });
+  if (anyHit) {
+    sfx.hit(); hitmarkerT = 0.12;
+    hitmarkerEl.classList.toggle('head', anyHead);
+  }
+}
+
+function hurtPlayer(dmg) {
+  if (!player.alive) return;
+  player.hp -= dmg;
+  player.hurt = 1; player.shake = Math.max(player.shake, 0.25);
+  sfx.hurt();
+  if (player.hp <= 0) { player.hp = 0; die(); }
+}
+
+function walkable(x, z, fromH, step) {
+  const h = groundHeight(x, z);
+  if (h < WATER - 1.0) return false;           // deep water
+  return h - fromH <= Math.max(0.3, step * 1.3); // too steep to climb (> ~52°)
+}
+function updatePlayer(dt) {
+  game.time += dt;
+  const P = yaw.position;
+  const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const len = Math.hypot(f, s);
+  const sprint = (keys.ShiftLeft || keys.ShiftRight) && f > 0 && !rightDown;
+  const g0 = groundHeight(P.x, P.z);
+  const wet = g0 < WATER - 0.2;
+  let speed = (sprint ? 9 : rightDown ? 3.8 : 5.5) * (wet ? 0.55 : 1) * (1 - player.carry * 0.04);
+  moving = len > 0;
+  player.sprinting = sprint && moving;
+  if (moving) {
+    const a = yaw.rotation.y, fx = f / len, sx = s / len;
+    const mx = (-Math.sin(a) * fx + Math.cos(a) * sx) * speed * dt, mz = (-Math.cos(a) * fx - Math.sin(a) * sx) * speed * dt;
+    const step = Math.hypot(mx, mz);
+    if (walkable(P.x + mx, P.z + mz, g0, step)) { P.x += mx; P.z += mz; }
+    else if (walkable(P.x + mx, P.z, g0, Math.abs(mx))) P.x += mx;
+    else if (walkable(P.x, P.z + mz, g0, Math.abs(mz))) P.z += mz;
+  }
+  collide(P, PLAYER_R);
+  const gh = groundHeight(P.x, P.z);
+  if (keys.Space && player.onGround && !wet) { player.vy = 7; player.onGround = false; }
+  if (player.onGround) {
+    if (P.y - gh > 0.7) player.onGround = false;   // walked off a ledge
+    else P.y = gh;
+  }
+  if (!player.onGround) {
+    player.vy -= 22 * dt;
+    P.y += player.vy * dt;
+    if (P.y <= gh) { P.y = gh; player.vy = 0; player.onGround = true; }
+  }
+  // camp: slow regeneration
+  if (game.camp && Math.hypot(P.x - game.camp.x, P.z - game.camp.z) < game.camp.r && player.hp < 100) player.hp = Math.min(100, player.hp + 4 * dt);
+
+  // weapon
+  const i = inv.cur, w = WEAPONS[i];
+  inv.switchT = Math.max(0, inv.switchT - dt);
+  player.fireCd -= dt;
+  const locked = document.pointerLockElement === renderer.domElement;
+  if (player.fireCd <= 0 && locked && !mapOpen && (w.auto ? mouseDown : triggerQueued)) { fire(); triggerQueued = false; }
+  if (!mouseDown && player.fireCd > 0.25) triggerQueued = false;
+  if (player.reloading > 0) {
+    player.reloading -= dt;
+    if (player.reloading <= 0) {
+      const take = Math.min(w.mag - inv.ammo[i], inv.reserve[i]);
+      inv.ammo[i] += take; inv.reserve[i] -= take; player.reloading = 0;
+    }
+  }
+
+  aiming = rightDown && player.reloading <= 0 && inv.switchT <= 0 && !sprint && !w.melee;
+  player.aimK += ((aiming ? 1 : 0) - player.aimK) * Math.min(1, dt * 14);
+  const k = player.aimK;
+  const fov = BASE_FOV + (w.zoom - BASE_FOV) * k + (sprint ? 6 : 0);
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
+  const scoped = w.scope && k > 0.85;
+  scopeEl.style.display = scoped ? 'block' : 'none';
+  gunHolder.visible = !scoped;
+  crossEl.style.opacity = Math.max(0, 1 - k * 2);
+  dotEl.style.opacity = scoped ? 0 : 1;
+
+  if (moving && player.onGround) player.bob += dt * (sprint ? 13 : 9);
+  const bobAmt = (moving && player.onGround ? 1 : 0) * (1 - k * 0.8);
+  pitch.position.y = EYE + Math.sin(player.bob * 2) * 0.035 * bobAmt;
+  player.shake = Math.max(0, player.shake - dt);
+  camera.position.set((Math.random() - .5) * player.shake * 0.3, (Math.random() - .5) * player.shake * 0.3, 0);
+
+  player.recoil = Math.max(0, player.recoil - dt * (w.delay > 0.5 ? 5 : 12));
+  const rl = player.reloading > 0 ? Math.sin((1 - player.reloading / w.reload) * Math.PI) : 0;
+  const sw = inv.switchT / 0.35;
+  const { hip, aim } = gunModels[i].userData;
+  tmpV.lerpVectors(hip, aim, k);
+  gunHolder.position.set(
+    tmpV.x + Math.sin(player.bob) * 0.012 * bobAmt,
+    tmpV.y - Math.abs(Math.cos(player.bob)) * 0.012 * bobAmt - rl * 0.18 - (sprint ? 0.04 : 0) - sw * 0.35,
+    tmpV.z + player.recoil * (w.kick > 0.04 ? 0.09 : 0.05));
+  gunHolder.rotation.set(player.recoil * w.kick * 4 - rl * 0.7 - sw * 0.6, sprint ? 0.35 : 0, rl * 0.4);
+  if (w.melee) {
+    // swing: quick strike from the right shoulder across the screen, slower return
+    player.swing = Math.max(0, (player.swing || 0) - dt / 0.5);
+    const t = 1 - player.swing, st = player.swing > 0 ? (t < 0.3 ? Math.sin(t / 0.3 * Math.PI / 2) : 1 - (t - 0.3) / 0.7) : 0;
+    gunHolder.position.x -= st * 0.32; gunHolder.position.y += st * 0.06; gunHolder.position.z -= st * 0.1;
+    gunHolder.rotation.set(-st * 1.0 - sw * 0.6, st * 1.1 + (sprint ? 0.35 : 0), st * 1.2);
+    if (player.swingHit > 0 && (player.swingHit -= dt) <= 0) batHit(w);
+  }
+  if (muzzleFlash.visible && player.recoil < 0.6) muzzleFlash.visible = false;
+  muzzleLight.intensity = Math.max(0, muzzleLight.intensity - dt * 120);
+
+  player.hurt = Math.max(0, player.hurt - dt * 1.8);
+  yaw.updateMatrixWorld(true);
+  camera.getWorldPosition(player.eye);
+  camera.getWorldDirection(player.look);
+}
+
+// random place on the map (every player spawns and respawns like this)
+function randomSpawnPoint(center = null, minR = 0, maxR = Infinity, avoidSettle = 120) {
+  let fallback = null;
+  for (let i = 0; i < 600; i++) {
+    let x, z;
+    if (center) { const a = Math.random() * Math.PI * 2, r = minR + Math.random() * (maxR - minR); x = center.x + Math.cos(a) * r; z = center.z + Math.sin(a) * r; }
+    else { x = (Math.random() * 2 - 1) * (HALF - 250); z = (Math.random() * 2 - 1) * (HALF - 250); }
+    if (Math.abs(x) > EDGE - 50 || Math.abs(z) > EDGE - 50) continue;
+    const h = groundHeight(x, z);
+    if (h < WATER + 2.5 || h > TREE_LINE) continue;
+    if (Math.abs(groundHeight(x + 3, z) - groundHeight(x - 3, z)) + Math.abs(groundHeight(x, z + 3) - groundHeight(x, z - 3)) > 4) continue;
+    fallback ||= { x, z };
+    if (settlementAt(x, z, avoidSettle) || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 70)) continue;
+    if (zombies.some(zb => !zb.dead && Math.hypot(zb.x - x, zb.z - z) < 70)) continue;
+    ensureChunkInfo(x, z, 2);
+    if (nearColliders(x, z, 1.2, _near).length) continue;
+    return { x, z };
+  }
+  return fallback || { x: settlements[0].x + settlements[0].r + 30, z: settlements[0].z };
+}
+function placePlayer(pt) {
+  yaw.position.set(pt.x, groundHeight(pt.x, pt.z), pt.z);
+  player.vy = 0; player.onGround = true;
+  // face roughly towards the current objective, or a random direction
+  const m = task && primaryMarker();
+  yaw.rotation.y = m ? Math.atan2(-(m.x - pt.x), -(m.z - pt.z)) : Math.random() * Math.PI * 2;
+  pitch.rotation.x = 0;
+  updateChunks(true);
+}
+
+// ================================================================ tasks (no rounds: every finished task raises the threat)
+let task = null;
+const SEQ = ['meet', 'claim', 'supply', 'defend', 'radio'];
+const LOOP = ['clear', 'supply', 'defend'];
+function makeFlare(x, z) {
+  const y = groundHeight(x, z);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.35, 6), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
+  stick.position.set(x, y + 0.15, z); scene.add(stick);
+  const glow = new THREE.Sprite(glowMat(0xff3020)); glow.position.set(x, y + 0.5, z); scene.add(glow);
+  const lamp = addLamp({ x, y: y + 1, z, color: 0xff2a10, base: 30, dist: 30, flare: true, bulb: glow });
+  return { remove() { scene.remove(stick, glow); lamp.on = false; lamps.splice(lamps.indexOf(lamp), 1); } };
+}
+function nearestSettlements(x, z, n, filter) {
+  return settlements.filter(filter).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, n);
+}
+const alivePlayers = () => players.filter(p => p.alive);
+// at: where the ammo station stands (a co-op client gets it from the host)
+function claimCamp(s, at = null) {
+  s.cleared = s.claimed = true;
+  game.camp = s;
+  s.fire.on = true;
+  // ammo station next to the fire
+  const p = at || settlementSpot(s, 1, 3, 8) || { x: s.x + 4, z: s.z };
+  const g = new THREE.Group();
+  for (const [ox, oz, sz] of [[0, 0, 0.9], [0.8, 0.2, 0.7], [0.3, 0.7, 0.6]]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(sz, sz * 0.6, sz * 0.7), ammoMat); b.position.set(ox, sz * 0.3, oz); g.add(b);
+  }
+  const glow = new THREE.Sprite(glowMat(0x60ff80)); glow.scale.setScalar(1.6); glow.position.y = 0.8; g.add(glow);
+  g.position.set(p.x, s.h, p.z); meshify(g); scene.add(g);
+  addCollider(p.x, p.z, 1.4, 1.4, s.h, s.h + 0.6);
+  const station = { cd: {}, x: p.x, z: p.z };   // cooldown per player
+  game.campStation = station;
+  if (net.mode === 'client') return;   // the host runs the station
+  interactables.push({ id: nextEntityId++, kind: 'station', x: p.x, y: s.h, z: p.z, r: 2.6, hold: 0.6,
+    label: u => (station.cd[u.id] || 0) > 0 ? `Skrzynia z amunicją (za ${Math.ceil(station.cd[u.id])} s)` : 'Uzupełnij amunicję',
+    active: () => true,
+    use(u) { if ((station.cd[u.id] || 0) > 0) return; station.cd[u.id] = 60; reward(u, { ammo: 1.5, hp: 20, msg: '+ amunicja, +20 zdrowia', snd: 1 }); } });
+}
+function makeCrate(x, y, z) {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.6, 0.6), crateMat); box.position.y = 0.3; g.add(box);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.62), new THREE.MeshBasicMaterial({ color: 0x40a0ff })); band.position.y = 0.4; g.add(band);
+  const glow = new THREE.Sprite(glowMat(0x40a0ff)); glow.scale.setScalar(1.8); glow.position.y = 0.8; g.add(glow);
+  g.position.set(x, y, z); meshify(g); scene.add(g);
+  return g;
+}
+const carried = () => players.reduce((n, p) => n + (p.carry || 0), 0);
+const TASKS = {
+  meet() {
+    const alive = alivePlayers();
+    let pt;
+    if (alive.length > 1) {   // coop: meet in the middle
+      const cx = alive.reduce((a, p) => a + p.pos.x, 0) / alive.length, cz = alive.reduce((a, p) => a + p.pos.z, 0) / alive.length;
+      pt = randomSpawnPoint({ x: cx, z: cz }, 0, 300, 60);
+    } else pt = randomSpawnPoint(player.pos, 300, 480, 80);
+    const flare = makeFlare(pt.x, pt.z);
+    const coop = players.length > 1;
+    return {
+      title: coop ? 'Spotkanie ekipy' : 'Punkt zbiórki',
+      desc: () => coop ? 'Zbierzcie się wszyscy przy czerwonej flarze.' : 'Dotrzyj do czerwonej flary — ekipa zostawiła tam zapasy.',
+      progress: () => '',
+      markers: () => [{ x: pt.x, z: pt.z, color: '#ff4a30', beam: 0xff4030, label: 'Flara', flare: true }],
+      update: () => alivePlayers().every(p => Math.hypot(p.pos.x - pt.x, p.pos.z - pt.z) < 14),
+      cancel() { flare.remove(); },
+      done() {
+        flare.remove();
+        spawnPickup(pt.x + 1.5, pt.z, 'ammo'); spawnPickup(pt.x - 1.5, pt.z, 'health');
+        return coop ? 'Ekipa w komplecie' : 'Zapasy przy flarze';
+      },
+    };
+  },
+  claim() {
+    let target = null;
+    return {
+      title: 'Zajmij osadę na obóz',
+      desc: () => target ? `Oczyść osadę ${target.name} ze wszystkich zombie. To będzie wasz obóz.`
+        : 'Wybierz jedną z osad w dolinach (kompas / mapa [M]) i wejdź do niej.',
+      progress: () => target ? `Zombie w osadzie: ${settlementLeft(target)}` : '',
+      markers: () => target ? [{ x: target.x, z: target.z, color: '#ffcc33', beam: 0xffcc55, label: target.name }]
+        : nearestSettlements(player.pos.x, player.pos.z, 3, s => !s.cleared).map(s => ({ x: s.x, z: s.z, color: '#ffcc33', label: s.name })),
+      update() {
+        const inside = settlements.find(s => !s.cleared && alivePlayers().some(p => Math.hypot(p.pos.x - s.x, p.pos.z - s.z) < s.r));
+        if (inside && inside !== target) { target = inside; notice(`${target.name}: oczyść osadę`); }
+        return target && settlementLeft(target) === 0;
+      },
+      done() { claimCamp(target); return `Obóz założony: ${target.name}`; },
+    };
+  },
+  supply() {
+    const camp = game.camp;
+    const others = settlements.filter(s => s !== camp && !s.claimed).sort((a, b) => dist2D(a, camp) - dist2D(b, camp));
+    const pool = others.filter(s => dist2D(s, camp) > 450);
+    const target = pool[Math.min(pool.length - 1, Math.floor(Math.random() * 3))] || others[0];
+    populateSettlement(target, 3 + game.threat * 2, game.threat);
+    const crates = [];
+    for (let i = 0; i < 3; i++) {
+      const p = settlementSpot(target, 1, 6, target.r - 4) || { x: target.x + i * 3, z: target.z + 5 };
+      const g = makeCrate(p.x, target.h, p.z);
+      const c = { x: p.x, z: p.z, g, taken: false, by: null };
+      crates.push(c);
+      interactables.push({ id: nextEntityId++, kind: 'crate', x: p.x, y: target.h, z: p.z, r: 2.2, hold: 1.2, label: () => 'Zabierz zapasy', active: () => !c.taken,
+        use(u) {
+          if (c.taken) return;
+          c.taken = true; c.by = u.id; g.visible = false; makeNoise(c.x, c.z, 18);
+          reward(u, { carry: 1, msg: `Zapasy: ${crates.filter(k => k.taken).length}/3`, snd: 1 });
+        } });
+    }
+    let stage = 'collect';
+    return {
+      title: 'Wyprawa po zapasy',
+      desc: () => stage === 'collect' ? `Zdobądź 3 skrzynie z zapasami w osadzie ${target.name}.` : `Zanieś zapasy do obozu (${camp.name}).`,
+      progress: () => stage === 'collect' ? `Skrzynie: ${crates.filter(c => c.taken).length}/3` : `Niesione skrzynie: ${carried()}`,
+      markers() {
+        if (stage === 'return') return [{ x: camp.x, z: camp.z, color: '#60ff80', beam: 0x60ff80, label: 'Obóz' }];
+        if (alivePlayers().some(p => Math.hypot(p.pos.x - target.x, p.pos.z - target.z) < target.r + 40))
+          return crates.filter(c => !c.taken).map(c => ({ x: c.x, z: c.z, color: '#40a0ff', beam: 0x40a0ff, label: 'Zapasy' }));
+        return [{ x: target.x, z: target.z, color: '#ffcc33', beam: 0xffcc55, label: target.name }];
+      },
+      update() {
+        if (stage === 'collect' && crates.every(c => c.taken)) { stage = 'return'; notice('Wszystkie zapasy! Wracaj do obozu.'); }
+        // done when everyone carrying supplies is in the camp
+        const carriers = players.filter(p => (p.carry || 0) > 0);
+        return stage === 'return' && carriers.length > 0 && carriers.every(p => p.alive && Math.hypot(p.pos.x - camp.x, p.pos.z - camp.z) < camp.r);
+      },
+      onDeath(u) {   // what the dead player carried falls back where it was found
+        if (!(u.carry > 0)) return;
+        crates.forEach(c => { if (c.taken && c.by === u.id) { c.taken = false; c.by = null; c.g.visible = true; } });
+        reward(u, { carry: -u.carry });
+        stage = 'collect';
+      },
+      done() {
+        players.forEach(p => { if (p.carry > 0) reward(p, { carry: -p.carry }); });
+        crates.forEach(c => scene.remove(c.g));
+        players.forEach(p => reward(p, { ammo: 1 }));
+        return 'Zapasy dostarczone';
+      },
+    };
+  },
+  defend() {
+    const camp = game.camp;
+    let stage = 'goto', t = 0, spawned = 0, spawnT = 0;
+    const total = 10 + game.threat * 4, dur = 70 + game.threat * 8;
+    const tag = {};
+    const hordeLeft = () => zombies.reduce((n, z) => n + (!z.dead && z.tag === tag ? 1 : 0), 0);
+    const inCamp = () => alivePlayers().some(p => Math.hypot(p.pos.x - camp.x, p.pos.z - camp.z) < camp.r);
+    return {
+      title: 'Obrona obozu',
+      desc: () => stage === 'goto' ? `Wróć do obozu (${camp.name}). Horda jest już w drodze.` : stage === 'prep' ? 'Przygotuj się! Zombie nadchodzą z lasu.' : 'Utrzymaj obóz, aż horda zostanie odparta.',
+      progress: () => stage === 'goto' ? '' : stage === 'prep' ? `Za ${Math.ceil(t)} s` : `Czas: ${Math.max(0, Math.ceil(t))} s · horda: ${hordeLeft() + total - spawned}`,
+      markers: () => [{ x: camp.x, z: camp.z, color: '#60ff80', beam: stage === 'goto' ? 0x60ff80 : 0, label: 'Obóz' }],
+      update(dt) {
+        if (stage === 'goto') { if (inCamp()) { stage = 'prep'; t = 10; sfx.alarm(); banner('HORDA NADCHODZI', 'Broń obozu!'); } return false; }
+        if (stage === 'prep') { if ((t -= dt) <= 0) { stage = 'hold'; t = dur; } return false; }
+        t -= dt;
+        if (spawned < total && (spawnT -= dt) <= 0) {
+          spawnT = dur * 0.75 / total * (0.5 + Math.random());
+          const n = Math.min(total - spawned, 1 + (Math.random() < 0.3 ? 1 : 0));
+          for (let i = 0; i < n; i++) if (spawnHunter(camp.x, camp.z, 70, 95, { tag })) spawned++;
+        }
+        return t <= 0 && spawned >= total && hordeLeft() === 0;
+      },
+      done: () => { players.forEach(p => reward(p, { ammo: 1 })); return 'Horda odparta'; },
+    };
+  },
+  radio() {
+    let stage = 'goto', t = 60, spawnT = 3;
+    const R = TOWER.radio;
+    interactables.push({ id: nextEntityId++, kind: 'radio', x: R.x, y: R.y - 0.9, z: R.z, r: 3, hold: 2.5, label: () => 'Uruchom nadajnik', active: () => task && task.type === 'radio' && stage === 'goto',
+      use() { stage = 'hold'; sfx.alarm(); makeNoise(R.x, R.z, 120); banner('NADAJNIK WŁĄCZONY', 'Utrzymaj się przy wieży przez 60 s'); } });
+    const near = () => alivePlayers().some(p => Math.hypot(p.pos.x - TOWER.x, p.pos.z - TOWER.z) < 35);
+    return {
+      title: 'Wieża radiowa',
+      desc: () => stage === 'goto' ? 'Dotrzyj do wieży radiowej na najwyższym szczycie (czerwone światło) i nadaj sygnał.' : 'Broń nadajnika! Nie oddalaj się od wieży.',
+      progress: () => stage === 'goto' ? '' : `Transmisja: ${Math.ceil(t)} s${near() ? '' : ' (wstrzymana — wróć pod wieżę)'}`,
+      markers: () => [{ x: TOWER.x, z: TOWER.z, color: '#ff6040', beam: 0xff6040, label: 'Wieża' }],
+      update(dt) {
+        if (stage !== 'hold') return false;
+        if (near()) t -= dt;
+        if ((spawnT -= dt) <= 0) { spawnT = Math.max(2.2, 6 - game.threat * 0.4); spawnHunter(TOWER.x, TOWER.z, 55, 80); }
+        return t <= 0;
+      },
+      done: () => 'Sygnał nadany — ktoś odpowiedział...',
+    };
+  },
+  clear() {
+    const camp = game.camp;
+    const target = nearestSettlements(camp.x, camp.z, 1, s => !s.cleared)[0];
+    if (!target) return TASKS.defend();
+    populateSettlement(target, 2 + game.threat, game.threat);
+    return {
+      title: 'Placówka',
+      desc: () => `Oczyść osadę ${target.name} — zrobimy z niej placówkę.`,
+      progress: () => `Zombie w osadzie: ${settlementLeft(target)}`,
+      markers: () => [{ x: target.x, z: target.z, color: '#ffcc33', beam: 0xffcc55, label: target.name }],
+      update: () => settlementLeft(target) === 0,
+      done() { target.cleared = true; target.fire.on = true; return `Placówka: ${target.name}`; },
+    };
+  },
+};
+function nextTask() {
+  game.taskN++;
+  const type = game.taskN <= SEQ.length ? SEQ[game.taskN - 1] : LOOP[(game.taskN - SEQ.length - 1) % LOOP.length];
+  task = TASKS[type]();
+  task.type = type;
+  banner(`ZADANIE ${game.taskN}`, task.title);
+  sfx.alarm();
+  hudT = 0;
+}
+function updateTask(dt) {
+  if (game.campStation) for (const k in game.campStation.cd) game.campStation.cd[k] = Math.max(0, game.campStation.cd[k] - dt);
+  if (net.mode === 'client') return;   // tasks are run by the host
+  if (game.nextTaskT > 0) { if ((game.nextTaskT -= dt) <= 0) nextTask(); return; }
+  if (!task || task.finished) return;
+  if (task.update(dt)) {
+    task.finished = true;
+    const msg = task.done();
+    task.doneMsg = msg;
+    game.completed++; game.threat++;
+    player.hp = Math.min(100, player.hp + 25);
+    banner('ZADANIE WYKONANE', `${msg} · zagrożenie rośnie (${game.threat})`);
+    sfx.done();
+    game.nextTaskT = 5;
+  }
+}
+const taskMarkers = () => (task && !task.finished ? task.markers() : []);
+const primaryMarker = () => taskMarkers()[0];
+
+// ================================================================ HUD / overlay
+const $ = id => document.getElementById(id);
+const hitmarkerEl = $('hitmarker'), bannerEl = $('banner'), damageEl = $('damage'), overlay = $('overlay'), card = $('card');
+const scopeEl = $('scope'), crossEl = $('crosshair'), dotEl = $('dot'), noticeEl = $('notice'), weaponsEl = $('weapons');
+const nvEl = $('nv'), nvNoiseEl = $('nvnoise');
+{
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), img = g.createImageData(256, 256);
+  for (let i = 0; i < img.data.length; i += 4) { const v = Math.random() * 255; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+  g.putImageData(img, 0, 0);
+  nvNoiseEl.style.backgroundImage = `url(${c.toDataURL()})`;
+}
+const promptEl = $('prompt'), holdbarEl = $('holdbar'), holdfillEl = $('holdfill'), mapEl = $('map');
+const radar = $('radar').getContext('2d'), compass = $('compass').getContext('2d'), mapCtx = mapEl.getContext('2d');
+WEAPONS.forEach(() => weaponsEl.appendChild(document.createElement('div')));
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+// nicknames come from other players: plain short text only
+const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 14) || 'Gracz';
+function banner(big, sub) {
+  bannerEl.innerHTML = `<div class="big">${esc(big)}</div><div class="sub">${esc(sub)}</div>`;
+  bannerEl.classList.remove('show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
+}
+let noticeT = 0;
+function notice(text) { noticeEl.textContent = text; noticeEl.style.opacity = 1; noticeT = 2.5; }
+let lastWeaponsSig = '', hudT = 0;
+function updateHUD(dt) {
+  const i = inv.cur, w = WEAPONS[i];
+  if ((hudT -= dt) <= 0) {
+    hudT = 0.15;
+    $('tasklabel').textContent = task ? `ZADANIE ${game.taskN}` : '';
+    $('tasktitle').textContent = task ? (task.finished ? 'Wykonane!' : task.title) : '';
+    $('taskdesc').textContent = task && !task.finished ? task.desc() : 'Czekaj na kolejne zadanie...';
+    $('taskprog').textContent = task && !task.finished ? task.progress() : '';
+    $('stats').textContent = `Zagrożenie: ${game.threat} · zabite: ${player.kills} · zgony: ${game.deaths}` + (game.camp ? ` · obóz: ${game.camp.name}` : '')
+      + (net.mode !== 'solo' ? `
+CO-OP ${net.code ? 'kod: ' + net.code : '(łączenie...)'} · graczy: ${players.length}/${MAX_PLAYERS}`
+        + (net.mode === 'host' ? (net.public ? ' · w lobby' : ' · prywatna') : '')
+        + (net.mode === 'client' ? ` · ping ${net.rtt} ms` + (net.kind === 'relay' ? ' (przez TURN)' : net.kind === 'direct' ? ' (bezpośrednio)' : '') : '') : '');
+    const fl = $('flash');
+    fl.textContent = player.flash ? 'LATARKA [F]: wł. — zombie widzą światło' : player.nv ? 'NOKTOWIZOR [N]: wł. — nie świecisz' : (inv.nv ? 'BEZ ŚWIATŁA — [F] latarka · [N] noktowizor' : 'BEZ ŚWIATŁA — [F] latarka');
+    fl.className = player.flash || player.nv ? '' : 'off';
+    const su = $('supp');
+    su.textContent = player.supp ? 'TŁUMIK [X]: założony — cicho, −20% obrażeń' : 'TŁUMIK [X]: zdjęty';
+    su.className = player.supp ? '' : 'off';
+  }
+  $('hpfill').style.width = player.hp + '%';
+  $('hptext').textContent = Math.ceil(player.hp);
+  $('wname').textContent = w.name.toUpperCase() + (player.supp && !w.projectile && !w.melee ? ' + TŁUMIK' : '');
+  $('ammotext').innerHTML = w.melee ? '<small>walka wręcz</small>' : `${inv.ammo[i]} <small>/ ${inv.reserve[i]}</small>`;
+  $('ammotext').style.color = w.melee ? '#eee' : inv.ammo[i] === 0 ? '#ff5040' : inv.ammo[i] <= Math.ceil(w.mag / 4) ? '#ffcc66' : '#eee';
+  $('reloadhint').textContent = w.melee ? '' : player.reloading > 0 ? 'PRZEŁADOWANIE...'
+    : inv.ammo[i] === 0 && inv.reserve[i] === 0 ? 'BRAK AMUNICJI — [1] kij'
+    : inv.ammo[i] <= Math.ceil(w.mag / 4) && inv.reserve[i] > 0 ? '[R] przeładuj' : '';
+  const sig = inv.owned.join() + inv.cur;
+  if (sig !== lastWeaponsSig) {
+    lastWeaponsSig = sig;
+    [...weaponsEl.children].forEach((d, k) => {
+      d.textContent = `${k + 1}  ${inv.owned[k] ? WEAPONS[k].name : '———'}`;
+      d.className = k === inv.cur ? 'cur' : inv.owned[k] ? 'own' : '';
+    });
+  }
+  if (curInteract) {
+    promptEl.style.display = 'block'; promptEl.textContent = `[E] ${curInteract.label(player)}`;
+    holdbarEl.style.display = holdT > 0 ? 'block' : 'none'; holdfillEl.style.width = (holdT / curInteract.hold * 100) + '%';
+  } else { promptEl.style.display = 'none'; holdbarEl.style.display = 'none'; }
+  hitmarkerT -= dt;
+  hitmarkerEl.style.opacity = hitmarkerT > 0 ? 1 : 0;
+  if ((noticeT -= dt) <= 0) noticeEl.style.opacity = 0;
+  const low = player.hp < 35 ? (1 - player.hp / 35) * (0.45 + Math.sin(performance.now() / 250) * 0.12) : 0;
+  damageEl.style.opacity = Math.max(player.hurt * 0.8, low);
+  drawRadar();
+  drawCompass();
+  if (mapOpen) drawMap();
+}
+
+function drawRadar() {
+  const S = 170, h = S / 2, range = 60, sc = h / range;
+  const px = yaw.position.x, pz = yaw.position.z, a = yaw.rotation.y, ca = Math.cos(a), sa = Math.sin(a);
+  const to = (x, z) => {
+    const dx = x - px, dz = z - pz;
+    return [h + (dx * ca - dz * sa) * sc, h - (-dx * sa - dz * ca) * sc];
+  };
+  radar.clearRect(0, 0, S, S);
+  radar.save();
+  radar.beginPath(); radar.arc(h, h, h - 1, 0, 7); radar.clip();
+  radar.fillStyle = 'rgba(10,25,15,.6)'; radar.fillRect(0, 0, S, S);
+  for (const s of settlements) {
+    if (Math.abs(s.x - px) > range + s.r || Math.abs(s.z - pz) > range + s.r) continue;
+    const [x, y] = to(s.x, s.z);
+    radar.fillStyle = s === game.camp ? 'rgba(80,255,120,.15)' : 'rgba(255,200,80,.1)';
+    radar.beginPath(); radar.arc(x, y, s.r * sc, 0, 7); radar.fill();
+  }
+  for (const p of pois) {
+    if (!p.found || Math.abs(p.x - px) > range + p.r || Math.abs(p.z - pz) > range + p.r) continue;
+    const [x, y] = to(p.x, p.z);
+    radar.fillStyle = p.cleared ? 'rgba(160,160,160,.12)' : 'rgba(255,140,60,.12)';
+    radar.beginPath(); radar.arc(x, y, p.r * sc, 0, 7); radar.fill();
+  }
+  radar.strokeStyle = 'rgba(255,255,255,.12)';
+  for (const r of [20, 40]) { radar.beginPath(); radar.arc(h, h, r * sc, 0, 7); radar.stroke(); }
+  for (const p of pickups) {
+    if (Math.abs(p.g.position.x - px) > range || Math.abs(p.g.position.z - pz) > range) continue;
+    const [x, y] = to(p.g.position.x, p.g.position.z);
+    radar.fillStyle = p.type === 'weapon' ? '#ffcc33' : p.type === 'nv' ? '#40ff60' : p.type === 'ammo' ? '#c8b040' : '#40e060';
+    const s = p.type === 'weapon' || p.type === 'nv' ? 3 : 2; radar.fillRect(x - s, y - s, s * 2, s * 2);
+  }
+  for (const zb of zombies) {
+    if (zb.dead || zb.state === 'idle' || !zb.g) continue;
+    const [x, y] = to(zb.x, zb.z);
+    radar.fillStyle = zb.type === 'brute' ? '#ff8a00' : zb.type === 'runner' ? '#ffd21a' : '#ff3020';
+    radar.beginPath(); radar.arc(x, y, zb.type === 'brute' ? 4 : 2.5, 0, 7); radar.fill();
+  }
+  for (const m of taskMarkers()) {
+    let [x, y] = to(m.x, m.z);
+    const dx = x - h, dy = y - h, d = Math.hypot(dx, dy);
+    if (d > h - 7) { x = h + dx / d * (h - 7); y = h + dy / d * (h - 7); }
+    radar.fillStyle = m.color; radar.beginPath(); radar.arc(x, y, 4, 0, 7); radar.fill();
+  }
+  for (const p of players) {
+    if (p.local) continue;
+    let [x, y] = to(p.pos.x, p.pos.z);
+    const dx = x - h, dy = y - h, d = Math.hypot(dx, dy);
+    if (d > h - 6) { x = h + dx / d * (h - 6); y = h + dy / d * (h - 6); }
+    radar.fillStyle = p.alive ? '#6ab4ff' : '#557'; radar.beginPath(); radar.arc(x, y, 4, 0, 7); radar.fill();
+  }
+  radar.restore();
+  radar.fillStyle = '#fff';
+  radar.beginPath(); radar.moveTo(h, h - 7); radar.lineTo(h - 5, h + 5); radar.lineTo(h + 5, h + 5); radar.fill();
+  radar.strokeStyle = 'rgba(255,255,255,.25)'; radar.beginPath(); radar.arc(h, h, h - 1, 0, 7); radar.stroke();
+}
+
+function drawCompass() {
+  const W = 600, H = 44, c = compass, a = yaw.rotation.y;
+  const fx = -Math.sin(a), fz = -Math.cos(a), rx = Math.cos(a), rz = -Math.sin(a);
+  const FOVC = Math.PI * 0.55;   // half of the visible compass arc
+  const toX = (dx, dz) => { const ang = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz); return Math.abs(ang) > FOVC ? null : W / 2 + ang / FOVC * (W / 2 - 14); };
+  c.clearRect(0, 0, W, H);
+  const gr = c.createLinearGradient(0, 0, W, 0);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.15, 'rgba(0,0,0,.45)'); gr.addColorStop(0.85, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = gr; c.fillRect(0, 0, W, 22);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (let k = 0; k < 16; k++) {
+    const ang = k / 16 * Math.PI * 2, x = toX(Math.sin(ang), -Math.cos(ang));
+    if (x === null) continue;
+    const lab = ['N', '', 'NE', '', 'E', '', 'SE', '', 'S', '', 'SW', '', 'W', '', 'NW', ''][k];
+    if (lab) { c.fillStyle = lab === 'N' ? '#ff6a4a' : '#ddd'; c.font = `${lab.length === 1 ? 700 : 400} 13px Segoe UI`; c.fillText(lab, x, 11); }
+    else { c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(x - 0.5, 6, 1, 10); }
+  }
+  c.fillStyle = 'rgba(255,255,255,.8)'; c.fillRect(W / 2 - 1, 0, 2, 5);
+  for (const m of taskMarkers()) {
+    const dx = m.x - yaw.position.x, dz = m.z - yaw.position.z, d = Math.hypot(dx, dz);
+    let x = toX(dx, dz), off = false;
+    if (x === null) { off = true; x = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz) > 0 ? W - 10 : 10; }
+    c.fillStyle = m.color;
+    c.beginPath(); c.moveTo(x, 18); c.lineTo(x - 6, 26); c.lineTo(x + 6, 26); c.fill();
+    c.font = '700 11px Consolas'; c.fillText(d > 999 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`, clamp(x, 26, W - 26), 36);
+    if (off) { c.font = '700 14px Segoe UI'; c.fillText(x > W / 2 ? '›' : '‹', x, 10); }
+  }
+  for (const p of players) {
+    if (p.local) continue;
+    const dx = p.pos.x - yaw.position.x, dz = p.pos.z - yaw.position.z, d = Math.hypot(dx, dz);
+    const x = toX(dx, dz);
+    if (x === null) continue;
+    c.fillStyle = '#6ab4ff';
+    c.beginPath(); c.arc(x, 22, 4, 0, 7); c.fill();
+    c.font = '600 10px Segoe UI'; c.fillText(`${p.name} ${d > 999 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m'}`, clamp(x, 40, W - 40), 37);
+  }
+}
+
+// pre-rendered relief map
+const MAPRES = 512;
+const mapBase = document.createElement('canvas'); mapBase.width = mapBase.height = MAPRES;
+{
+  const g = mapBase.getContext('2d'), img = g.createImageData(MAPRES, MAPRES), d = img.data, cs = WORLD / MAPRES;
+  for (let j = 0; j < MAPRES; j++) for (let i = 0; i < MAPRES; i++) {
+    const x = -HALF + (i + 0.5) * cs, z = -HALF + (j + 0.5) * cs, h = baseHeight(x, z), k = (j * MAPRES + i) * 4;
+    if (h < WATER + 0.5) { d[k] = 22; d[k + 1] = 42; d[k + 2] = 62; d[k + 3] = 255; continue; }
+    const hx = baseHeight(x + cs, z) - baseHeight(x - cs, z), hz = baseHeight(x, z + cs) - baseHeight(x, z - cs);
+    const shade = clamp(0.75 + (-hx - hz) * 0.03, 0.35, 1.25);
+    const t = clamp(h / 420, 0, 1);
+    d[k] = (52 + t * 120) * shade; d[k + 1] = (66 + t * 100) * shade; d[k + 2] = (44 + t * 100) * shade; d[k + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+function drawMap() {
+  const S = mapEl.width, c = mapCtx, sc = S / WORLD;
+  const to = (x, z) => [(x + HALF) * sc, (z + HALF) * sc];
+  c.drawImage(mapBase, 0, 0, S, S);
+  c.font = '600 12px Segoe UI'; c.textAlign = 'center';
+  for (const s of settlements) {
+    const [x, y] = to(s.x, s.z);
+    c.fillStyle = s === game.camp ? '#60ff80' : s.cleared ? '#9adfa8' : '#ffcc33';
+    c.fillRect(x - 4, y - 4, 8, 8);
+    c.fillStyle = 'rgba(0,0,0,.6)'; c.fillText(s.name, x + 1, y - 7);
+    c.fillStyle = '#eee'; c.fillText(s.name, x, y - 8);
+  }
+  c.font = '11px Segoe UI';
+  for (const p of pois) {
+    if (!p.found) continue;
+    const [x, y] = to(p.x, p.z);
+    c.fillStyle = p.cleared ? '#999' : '#ff9a4a';
+    c.beginPath(); c.moveTo(x, y - 5); c.lineTo(x + 5, y); c.lineTo(x, y + 5); c.lineTo(x - 5, y); c.fill();
+    c.fillStyle = '#ddd'; c.fillText(p.name, x, y + 15);
+  }
+  c.font = '600 12px Segoe UI';
+  {
+    const [x, y] = to(TOWER.x, TOWER.z);
+    c.fillStyle = '#ff4030'; c.beginPath(); c.moveTo(x, y - 8); c.lineTo(x - 6, y + 5); c.lineTo(x + 6, y + 5); c.fill();
+    c.fillStyle = '#fff'; c.fillText('Wieża', x, y + 18);
+  }
+  for (const m of taskMarkers()) {
+    const [x, y] = to(m.x, m.z);
+    c.strokeStyle = m.color; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 9, 0, 7); c.stroke();
+  }
+  for (const p of players) {
+    if (!p.alive) continue;
+    const [x, y] = to(p.pos.x, p.pos.z), a = p.local ? yaw.rotation.y : p.yaw;
+    c.save(); c.translate(x, y); c.rotate(-a);
+    c.fillStyle = p.local ? '#fff' : '#6ab4ff'; c.strokeStyle = '#000'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(0, -9); c.lineTo(-6, 7); c.lineTo(0, 3); c.lineTo(6, 7); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+    if (!p.local) { c.fillStyle = '#6ab4ff'; c.font = '600 11px Segoe UI'; c.textAlign = 'center'; c.fillText(p.name, x, y - 12); }
+  }
+  c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, S - 26, S, 26);
+  c.fillStyle = '#ccc'; c.textAlign = 'left'; c.font = '12px Segoe UI';
+  c.fillText('MAPA [M]   ■ osada   ■ obóz   ◆ odkryta lokacja   ▲ wieża radiowa   ○ cel zadania   ▲ niebieski: drużyna        skala: 8 × 8 km', 10, S - 9);
+}
+
+const fmtTime = s => {
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(Math.floor(s % 60)).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+function showOverlay(kind) {
+  overlay.classList.remove('hidden');
+  if (kind === 'menu') {
+    card.innerHTML = `<h1>MINI ZOMBIE<br>SURVIVAL</h1><h2>8 × 8 km lasów i dolin. Budzisz się w losowym miejscu.</h2>
+      <div class="mp">
+        <div class="row"><label>Nick</label><input id="mpname" maxlength="14" value="${(localStorage.getItem('on_name') || '').replace(/[<>"&]/g, '')}" placeholder="Gracz"></div>
+        <div class="row"><div class="go" data-act="solo">GRAJ SAM</div><div class="go alt" data-act="host">STWÓRZ GRĘ CO-OP</div></div>
+        <div class="row"><label class="chk"><input type="checkbox" id="mppublic" ${net.public ? 'checked' : ''}> pokaż moją grę w lobby (bez tego dołączysz kogoś tylko kodem)</label></div>
+        <div class="row"><input id="mpcode" maxlength="4" placeholder="KOD" style="width:90px;text-transform:uppercase;text-align:center"><div class="go alt" data-act="join">DOŁĄCZ</div></div>
+        <div id="mpstatus">${esc(net.status)}</div>
+        <div id="lobby"></div>
+      </div>
+      <table>
+        <tr><td>W A S D</td><td>ruch</td></tr>
+        <tr><td>SHIFT / SPACJA</td><td>sprint / skok</td></tr>
+        <tr><td>LPM / PPM</td><td>strzał lub cios / celowanie</td></tr>
+        <tr><td>1–6, KÓŁKO, Q</td><td>zmiana broni</td></tr>
+        <tr><td>R</td><td>przeładowanie</td></tr>
+        <tr><td>F / N</td><td>latarka / noktowizor (gdy go znajdziesz)</td></tr>
+        <tr><td>X</td><td>tłumik (ciszej, słabiej)</td></tr>
+        <tr><td>E (przytrzymaj)</td><td>interakcja</td></tr>
+        <tr><td>M</td><td>mapa</td></tr>
+        <tr><td>ESC</td><td>pauza</td></tr>
+      </table>
+      <p style="color:#999;font-size:13px;margin:-10px 0 22px;line-height:1.5">Zombie patrolują osady i lasy, ale nie reagują, dopóki nie podejdziesz bardzo blisko, nie staniesz im przed oczami albo nie poświecisz latarką. Zaczynasz z kijem baseballowym i pistoletem z dwoma zapasowymi magazynkami. Amunicję i resztę broni znajdziesz w osadach i lasach, a noktowizor, który pozwala widzieć bez świecenia, w bazach wojskowych.
+      Strzały budzą wszystko w promieniu kilkudziesięciu metrów. W lasach kryją się leśniczówki, obozy, blokady i cmentarze z zombie i łupem.<br>
+      Każde wykonane zadanie podnosi poziom zagrożenia.<br>
+      Po śmierci odradzasz się w losowym miejscu (a gdy masz obóz, w jego okolicy). Broń zostaje, połowa amunicji przepada.</p>
+`;
+    renderLobby();
+  } else if (kind === 'joined') {
+    card.innerHTML = `<h1>MINI ZOMBIE<br>SURVIVAL</h1><h2>Połączono z grą <b style="color:#ffcc66">${net.code}</b></h2>
+      <div class="stats">W grze: ${players.filter(p => !p.local).map(p => `<b>${esc(p.name)}</b>`).join(', ') || '—'}<br>Pojawisz się w losowym miejscu — odszukaj drużynę na kompasie (niebieskie znaczniki).</div>
+      <div class="go" data-act="play">KLIKNIJ, ABY GRAĆ</div>`;
+  } else if (kind === 'ended') {
+    card.innerHTML = `<h1>KONIEC GRY</h1><h2>Host zakończył grę albo połączenie zostało zerwane.</h2>
+      <div class="go">KLIKNIJ, ABY WRÓCIĆ DO MENU</div>`;
+  } else if (kind === 'pause') {
+    const fresh = game.time < 0.5;   // just started: nothing to pause yet
+    card.innerHTML = `<h1>${fresh ? 'GOTOWY?' : 'PAUZA'}</h1><h2>${fresh ? 'Budzisz się w losowym miejscu mapy.' : `Zadanie ${game.taskN}: ${esc(task ? task.title : '')} · zagrożenie ${game.threat}`}</h2>
+      <div class="stats">${fresh ? '' : `Zabite: <b>${player.kills}</b> · w głowę: <b>${player.headshots}</b><br>Czas: <b>${fmtTime(game.time)}</b> · zgony: <b>${game.deaths}</b>`}
+      ${net.mode !== 'solo' ? `<br>Co-op, kod gry: <b>${net.code || '...'}</b> · drużyna: ${players.map(p => p.local ? `<b>${esc(p.name)}</b> (ty)` : `<b>${esc(p.name)}</b>`).join(', ')}<br><span style="color:#f88;font-size:14px">Gra toczy się dalej — zombie nie czekają.</span>` : ''}</div>
+      <div class="go">${fresh ? 'KLIKNIJ, ABY GRAĆ' : 'KLIKNIJ, ABY WRÓCIĆ'}</div>`;
+  } else {
+    card.innerHTML = `<h1>ZGINĄŁEŚ</h1><h2>Zombie cię dopadły. Postęp zadań zostaje.</h2>
+      <div class="stats">Wykonane zadania: <b>${game.completed}</b> · zagrożenie: <b>${game.threat}</b><br>Zabite zombie: <b>${player.kills}</b> (w głowę: <b>${player.headshots}</b>)<br>Czas gry: <b>${fmtTime(game.time)}</b></div>
+      <div class="go">KLIKNIJ, ABY ODRODZIĆ SIĘ</div>`;
+  }
+}
+
+
+// ================================================================ co-op (WebRTC via PeerJS)
+// Star topology: the host simulates the world (zombies, tasks); clients connect to the host only and
+// the host relays player states between them. The terrain comes from WORLD_SEED, so nothing big is sent.
+const AV = {
+  jacket: new THREE.MeshStandardMaterial({ color: 0x2c4a6e, roughness: 0.9 }),
+  pants: new THREE.MeshStandardMaterial({ color: 0x2a2a26, roughness: 0.95 }),
+  skin: new THREE.MeshStandardMaterial({ color: 0xc89a7a, roughness: 0.8 }),
+  cap: new THREE.MeshStandardMaterial({ color: 0x3d4a2a, roughness: 0.9 }),
+  gun: new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.5, metalness: 0.4 }),
+  lens: new THREE.MeshBasicMaterial({ color: 0xfff1c0 }),
+};
+const box = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+// a fixed pool of spot lights for teammates' flashlights (constant light count = no shader recompiles)
+const remoteLights = Array.from({ length: MAX_PLAYERS - 1 }, () => {
+  const l = new THREE.SpotLight(0xfff1d6, 0, 45, Math.PI / 7, 0.45, 1.0);
+  scene.add(l, l.target);
+  return l;
+});
+function nameTag(name) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.font = '700 34px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(name, 128, 32);
+  g.fillStyle = '#8cc4ff'; g.fillText(name, 128, 32);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true, fog: false }));
+  sp.scale.set(1.6, 0.4, 1); sp.position.y = 2.15; sp.renderOrder = 10;
+  return sp;
+}
+function buildAvatar(name) {
+  const g = new THREE.Group();
+  const legL = new THREE.Group(), legR = new THREE.Group();
+  [legL, legR].forEach((l, i) => { l.position.set(i ? 0.11 : -0.11, 0.9, 0); const m = box(0.16, 0.9, 0.18, AV.pants); m.position.y = -0.45; l.add(m); g.add(l); });
+  const body = box(0.5, 0.62, 0.3, AV.jacket); body.position.y = 1.22; g.add(body);
+  const upper = new THREE.Group(); upper.position.y = 1.5; g.add(upper);   // pitches with the look direction
+  const head = box(0.24, 0.26, 0.24, AV.skin); head.position.y = 0.17; upper.add(head);
+  const cap = box(0.27, 0.08, 0.3, AV.cap); cap.position.set(0, 0.32, -0.02); upper.add(cap);
+  const armL = box(0.12, 0.12, 0.5, AV.jacket); armL.position.set(-0.2, -0.12, -0.22); armL.rotation.y = 0.35; upper.add(armL);
+  const armR = box(0.12, 0.12, 0.42, AV.jacket); armR.position.set(0.2, -0.12, -0.18); upper.add(armR);
+  const gun = box(0.07, 0.1, 0.7, AV.gun); gun.position.set(0.05, -0.08, -0.5); upper.add(gun);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.035, 8), AV.lens); lens.position.set(0.05, -0.02, -0.86); lens.rotation.y = Math.PI; upper.add(lens);
+  const mf = new THREE.Sprite(glowMat(0xffc060)); mf.scale.setScalar(0.5); mf.visible = false; upper.add(mf);
+  g.add(nameTag(name));
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  scene.add(g);
+  return { g, upper, legL, legR, gun, lens, mf, flashT: 0, walk: 0 };
+}
+const GUN_LEN = [0.28, 0.7, 0.75, 0.95, 0.6];
+function addRemote(id, name) {
+  let p = players.find(q => q.id === id);
+  if (p) return p;
+  name = cleanName(name);
+  p = { id, name, local: false, pos: new THREE.Vector3(), look: new THREE.Vector3(0, 0, -1), eye: new THREE.Vector3(),
+    alive: true, flash: false, nv: false, sprinting: false, yaw: 0, pitch: 0, w: 0, buf: [], av: buildAvatar(name), light: null, seen: false };
+  p.av.g.visible = false;
+  players.push(p);
+  return p;
+}
+function removeRemote(id) {
+  const i = players.findIndex(q => q.id === id && !q.local);
+  if (i < 0) return;
+  const p = players[i];
+  scene.remove(p.av.g);
+  players.splice(i, 1);
+}
+const remoteState = p => ({ t: 's', id: p.id, x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2),
+  ry: +p.yaw.toFixed(3), rx: +p.pitch.toFixed(3), f: p.flash ? 1 : 0, n: p.nv ? 1 : 0, a: p.alive ? 1 : 0, s: p.sprinting ? 1 : 0, w: p.w });
+function onState(d) {
+  if (d.id === player.id) return;
+  const p = players.find(q => q.id === d.id);
+  if (!p) return;
+  p.buf.push({ ...d, at: performance.now() });
+  if (p.buf.length > 12) p.buf.shift();
+}
+const lerpAng = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+const INTERP_DELAY = 120;   // ms: we show other players slightly in the past and blend between their updates
+function updateRemotes(dt) {
+  const now = performance.now() - INTERP_DELAY;
+  let li = 0;
+  for (const p of players) {
+    if (p.local) continue;
+    const b = p.buf;
+    if (!b.length) continue;
+    let a = b[0], c = b[b.length - 1], k = 1;
+    for (let i = 0; i < b.length - 1; i++) if (b[i].at <= now && b[i + 1].at >= now) { a = b[i]; c = b[i + 1]; k = (now - a.at) / Math.max(1, c.at - a.at); break; }
+    if (now < b[0].at) { a = c = b[0]; k = 1; }
+    const ox = p.pos.x, oz = p.pos.z;
+    p.pos.set(a.x + (c.x - a.x) * k, a.y + (c.y - a.y) * k, a.z + (c.z - a.z) * k);
+    p.yaw = lerpAng(a.ry, c.ry, k); p.pitch = a.rx + (c.rx - a.rx) * k;
+    const wasAlive = p.alive;
+    p.flash = !!c.f; p.nv = !!c.n; p.alive = !!c.a; p.sprinting = !!c.s; p.w = c.w;
+    if (wasAlive && !p.alive && net.mode === 'host' && task && task.onDeath) task.onDeath(p);
+    p.eye.set(p.pos.x, p.pos.y + EYE, p.pos.z);
+    p.look.set(-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch));
+    // avatar
+    const av = p.av, g = av.g;
+    g.visible = true;
+    g.position.copy(p.pos);
+    g.rotation.set(p.alive ? 0 : -Math.PI / 2, p.yaw, 0);
+    if (!p.alive) g.position.y += 0.25;
+    av.upper.rotation.x = clamp(p.pitch, -1, 1);
+    const sp = dt > 0 ? Math.hypot(p.pos.x - ox, p.pos.z - oz) / dt : 0;
+    av.walk += dt * Math.min(sp, 8) * 1.6;
+    const sw = Math.sin(av.walk) * Math.min(1, sp / 3) * 0.6;
+    av.legL.rotation.x = sw; av.legR.rotation.x = -sw;
+    av.gun.scale.z = GUN_LEN[p.w] / 0.7;
+    av.gun.position.z = -0.25 - GUN_LEN[p.w] / 2;
+    av.mf.position.set(0.05, -0.08, -0.3 - GUN_LEN[p.w]);
+    av.mf.visible = (av.flashT -= dt) > 0;
+    av.lens.visible = p.flash;
+    // flashlight from the pool
+    const l = remoteLights[li++];
+    if (l) {
+      l.intensity = p.flash && p.alive ? FLASH_I : 0;
+      l.position.set(p.eye.x + p.look.x * 0.6, p.eye.y - 0.2, p.eye.z + p.look.z * 0.6);
+      l.target.position.set(p.eye.x + p.look.x * 10, p.eye.y - 0.6 + p.look.y * 10, p.eye.z + p.look.z * 10);
+    }
+  }
+  for (; li < remoteLights.length; li++) remoteLights[li].intensity = 0;
+}
+// ---- messages
+function sendTo(conn, msg) { if (conn && conn.open) conn.send(msg); }
+function sendToPlayer(id, msg) { const p = players.find(q => q.id === id); if (p && p.conn) sendTo(p.conn, msg); }
+// from this player to everyone else
+function netSend(msg) { msg.id = player.id; if (net.mode === 'host') broadcast(msg); else if (net.mode === 'client') sendTo(net.host, msg); }
+const r2 = v => Math.round(v * 100) / 100;
+const v3 = (v, k = 2) => [+v.x.toFixed(k), +v.y.toFixed(k), +v.z.toFixed(k)];
+const toV = a => new THREE.Vector3(a[0], a[1], a[2]);
+// another player's shot or grenade: sound by distance, muzzle flash on their avatar, tracers
+function playRemoteFx(d) {
+  const p = players.find(q => q.id === d.id && !q.local);
+  if (!Array.isArray(d.o)) return;
+  const o = toV(d.o), dist = o.distanceTo(yaw.position), w = WEAPONS[d.w] || WEAPONS[1];
+  if (d.t === 'shot' && w.melee) { sfxGain = Math.max(0, 1 - dist / 30); if (sfxGain > 0.02) sfx.swing(); sfxGain = 1; return; }
+  if (d.t === 'shot') {
+    sfxGain = d.s ? Math.max(0, 1 - dist / 45) : Math.max(0.05, 1 - dist / Math.max(150, w.noise * 5));
+    if (sfxGain > 0.02) d.s ? sfx.suppressed(w.pellets > 1 || w.id === 'sniper') : sfx[w.snd]();
+    sfxGain = 1;
+    if (dist < 250) for (const e of (d.e || []).slice(0, 4)) tracer(o, toV(e));
+    if (p) p.av.flashT = d.s ? 0.03 : 0.06;
+  } else if (d.t === 'gl' && Array.isArray(d.v)) {
+    sfxGain = Math.max(0.05, 1 - dist / 80); sfx.launcher(); sfxGain = 1;
+    launchGrenade(o, toV(d.v).normalize(), true);
+    if (p) p.av.flashT = 0.05;
+  }
+}
+// the host keeps tree colliders and forest zombies around remote players too (normally made with chunk meshes)
+function prepareAround(x, z) {
+  const r = CHUNK * VIEW;
+  for (let cx = Math.max(CMIN, Math.floor((x - r) / CHUNK)); cx <= Math.min(CMAX, Math.floor((x + r) / CHUNK)); cx++)
+    for (let cz = Math.max(CMIN, Math.floor((z - r) / CHUNK)); cz <= Math.min(CMAX, Math.floor((z + r) / CHUNK)); cz++) {
+      const info = getChunkInfo(cx, cz);
+      if (!info.wanderers) { info.wanderers = true; spawnWanderers(info); }
+    }
+}
+// ---- rewards for whoever did something (the host decides, the player's own game applies it)
+function applyReward(r) {
+  if (r.ammo) giveAmmo(r.ammo);
+  if (r.hp) player.hp = Math.min(100, player.hp + r.hp);
+  if (r.carry) player.carry = Math.max(0, (player.carry || 0) + r.carry);
+  if (r.msg) notice(r.msg);
+  if (r.snd) sfx.pickup();
+}
+function reward(p, r) {
+  if (p.local) return applyReward(r);
+  p.carry = Math.max(0, (p.carry || 0) + (r.carry || 0));
+  sendToPlayer(p.id, { t: 'reward', ...r });
+}
+// ---- loot
+function pickupRow(pk) { return [pk.id, r2(pk.g.position.x), r2(pk.g.position.z), pk.type, pk.weapon, pk.permanent ? 1 : 0, Math.round(pk.t)]; }
+function addPickups(l) {
+  for (const row of l) {
+    if (pickups.some(q => q.id === row[0])) continue;
+    spawnPickup(row[1], row[2], row[3], row[4], !!row[5], row[0]).t = row[6] || 0;
+  }
+}
+// ---- world: camp, cleared places, things to use with [E]
+function worldState(p) {
+  return { t: 'world',
+    camp: game.camp ? [settlements.indexOf(game.camp), r2(game.campStation.x), r2(game.campStation.z)] : null,
+    sc: settlements.map((s, i) => s.cleared ? i : -1).filter(i => i >= 0),
+    pc: pois.map((q, i) => q.cleared ? i : -1).filter(i => i >= 0),
+    it: interactables.filter(it => it.active()).map(it => [it.id, it.kind, r2(it.x), r2(it.y), r2(it.z), it.r, it.hold, it.label(p)]) };
+}
+function sendWorldAll() {
+  for (const c of net.conns.values()) { const p = c.pid && players.find(q => q.id === c.pid); if (p) sendTo(c, worldState(p)); }
+}
+const netItems = new Map();   // client: id -> synced interactable
+function applyWorld(d) {
+  if (d.camp && settlements[d.camp[0]] && game.camp !== settlements[d.camp[0]]) claimCamp(settlements[d.camp[0]], { x: d.camp[1], z: d.camp[2] });
+  for (const i of d.sc || []) if (settlements[i]) { settlements[i].cleared = true; settlements[i].fire.on = true; }
+  const pc = new Set(d.pc || []);
+  pois.forEach((q, i) => q.cleared = pc.has(i));
+  const seen = new Set();
+  for (const [id, kind, x, y, z, r, hold, lbl] of d.it || []) {
+    seen.add(id);
+    let it = netItems.get(id);
+    if (!it) {
+      it = { id, kind, x, y, z, r, hold, lbl, label() { return this.lbl; }, active: () => true,
+        use() { sendTo(net.host, { t: 'use', id }); } };
+      if (kind === 'crate') it.g = makeCrate(x, y, z);
+      netItems.set(id, it); interactables.push(it);
+    }
+    it.lbl = lbl;
+  }
+  for (const [id, it] of netItems) if (!seen.has(id)) {
+    if (it.g) scene.remove(it.g);
+    netItems.delete(id);
+    interactables.splice(interactables.indexOf(it), 1);
+  }
+}
+let clientFlare = null, clientFlareKey = '';
+function zombieSnapshot(p) {
+  const l = [];
+  for (const zb of zombies) {
+    const dx = zb.x - p.pos.x, dz = zb.z - p.pos.z;
+    if (dx * dx + dz * dz > ZSYNC_R * ZSYNC_R) continue;
+    const st = zb.dead ? 3 : zb.state === 'awake' ? (zb.lunge > 0 ? 6 : 2) : zb.state === 'waking' ? 1 : 0;
+    l.push(zb.id, r2(zb.x), r2(zb.z), r2(zb.g ? zb.g.rotation.y : zb.facing), st, ZTYPE.indexOf(zb.type), r2(zb.scale));
+  }
+  return { t: 'z', l };
+}
+function broadcast(msg, except = null) { for (const c of net.conns.values()) if (c !== except) sendTo(c, msg); }
+function taskState() {
+  const t = task;
+  return { t: 'task', n: game.taskN, threat: game.threat, done: game.completed, camp: game.camp ? settlements.indexOf(game.camp) : -1,
+    task: t ? { title: t.title, fin: !!t.finished, desc: t.finished ? '' : t.desc(), prog: t.finished ? '' : t.progress(),
+      m: t.finished ? [] : t.markers().map(m => ({ x: m.x, z: m.z, color: m.color, beam: m.beam || 0, label: m.label, f: m.flare ? 1 : 0 })), msg: t.doneMsg || '' } : null };
+}
+function hostReceive(conn, d) {
+  if (d.t === 'hello') {
+    if (players.length >= MAX_PLAYERS) { sendTo(conn, { t: 'full' }); setTimeout(() => conn.close(), 300); return; }
+    const id = net.nextId++, name = cleanName(d.name);
+    conn.pid = id;
+    addRemote(id, name).conn = conn;
+    // a newcomer turns the first meeting into a team meeting
+    if (task && task.type === 'meet' && !task.finished) { task.cancel(); task = TASKS.meet(); task.type = 'meet'; }
+    sendTo(conn, { t: 'welcome', id, seed: WORLD_SEED, players: players.filter(p => p.id !== id).map(p => ({ id: p.id, name: p.name })) });
+    sendTo(conn, taskState());
+    sendTo(conn, { t: 'pk', l: pickups.map(pickupRow) });
+    sendTo(conn, worldState(players.find(q => q.id === id)));
+    broadcast({ t: 'join', id, name }, conn);
+    notice(`${name} dołączył do gry`);
+  } else if (!conn.pid) return;
+  else if (d.t === 's') {
+    d.id = conn.pid;
+    onState(d);
+    broadcast(d, conn);
+  } else if (d.t === 'hit') {
+    const zb = zombieById.get(d.id);
+    if (!zb || zb.dead) return;
+    const pt = zb.g ? zb.g.position.clone().setY(zb.g.position.y + 1.2 * zb.scale) : V(zb.x, groundHeight(zb.x, zb.z) + 1.2, zb.z);
+    damageZombie(zb, clamp(+d.d || 0, 0, 600), pt, !!d.h, conn.pid);
+  } else if (d.t === 'noise') makeNoise(+d.x, +d.z, clamp(+d.r || 0, 0, 120));
+  else if (d.t === 'ping') sendTo(conn, { t: 'pong', at: d.at, kind: conn.kind || '' });
+  else if (d.t === 'take') {   // first one to ask gets it
+    const pk = pickups.find(q => q.id === d.id);
+    if (pk) { sendTo(conn, { t: 'got', type: pk.type, w: pk.weapon }); removePickup(pk); }
+  } else if (d.t === 'use') {
+    const it = interactables.find(q => q.id === d.id), p = players.find(q => q.id === conn.pid);
+    if (it && p && p.alive && it.active() && Math.hypot(it.x - p.pos.x, it.z - p.pos.z) < it.r + 3) { it.use(p); sendWorldAll(); }
+  }
+  else if (d.t === 'shot' || d.t === 'gl') {
+    d.id = conn.pid;
+    playRemoteFx(d);
+    broadcast(d, conn);
+  }
+}
+function clientReceive(d) {
+  if (d.t === 'welcome') {
+    player.id = d.id;
+    if (d.seed !== WORLD_SEED) { setNetStatus('Inna wersja gry niż u hosta.'); return; }
+    for (const q of d.players) addRemote(q.id, q.name);
+    net.ready = true;
+    if (state === 'menu') showOverlay('joined');
+  } else if (d.t === 'full') setNetStatus('Gra jest pełna (max ' + MAX_PLAYERS + ' graczy).');
+  else if (d.t === 'join') { const p = addRemote(d.id, d.name); notice(`${p.name} dołączył do gry`); }
+  else if (d.t === 'leave') { const p = players.find(q => q.id === d.id); if (p) notice(`${p.name} opuścił grę`); removeRemote(d.id); }
+  else if (d.t === 's') onState(d);
+  else if (d.t === 'task') applyTaskState(d);
+  else if (d.t === 'z') { if (state !== 'menu') applyZombies(d.l); }
+  else if (d.t === 'hurt') hurtPlayer(+d.d || 0);
+  else if (d.t === 'kill') { player.kills++; if (d.h) player.headshots++; }
+  else if (d.t === 'shot' || d.t === 'gl') playRemoteFx(d);
+  else if (d.t === 'pk') addPickups(d.l || []);
+  else if (d.t === 'pkx') { const pk = pickups.find(q => q.id === d.id); if (pk) removePickup(pk); }
+  else if (d.t === 'got') applyPickup(d.type, d.w);
+  else if (d.t === 'reward') applyReward(d);
+  else if (d.t === 'pong') net.rtt = Math.round(performance.now() - d.at);
+  else if (d.t === 'world') applyWorld(d);
+}
+let lastTaskKey = '';
+function applyTaskState(d) {
+  game.threat = d.threat; game.completed = d.done;
+  const t = d.task;
+  // the meeting flare exists only in the host's world: make a local one
+  const fm = t && !t.fin ? t.m.find(m => m.f) : null, fk = fm ? `${fm.x},${fm.z}` : '';
+  if (fk !== clientFlareKey) { if (clientFlare) clientFlare.remove(); clientFlare = fm ? makeFlare(fm.x, fm.z) : null; clientFlareKey = fk; }
+  if (!t) { task = null; return; }
+  const key = d.n + ':' + t.fin;
+  if (key !== lastTaskKey && state !== 'menu') {
+    if (t.fin) { banner('ZADANIE WYKONANE', `${t.msg} · zagrożenie rośnie (${d.threat})`); sfx.done(); player.hp = Math.min(100, player.hp + 25); }
+    else { banner(`ZADANIE ${d.n}`, t.title); sfx.alarm(); }
+  }
+  lastTaskKey = key;
+  game.taskN = d.n;
+  task = { type: 'remote', title: t.title, finished: t.fin, desc: () => t.desc, progress: () => t.prog, markers: () => t.m };
+}
+// ---- connection setup
+let extraIce = [];
+const iceReady = (async () => {   // optional TURN credentials from a URL
+  if (!NET_CONFIG.turnCredentialsUrl) return;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch(NET_CONFIG.turnCredentialsUrl, { signal: ctl.signal });
+    const list = await r.json();
+    if (Array.isArray(list)) extraIce = list.filter(s => s && s.urls);
+  } catch (e) { console.warn('[sieć] nie udało się pobrać danych TURN', e); }
+})();
+const peerOpts = () => ({ config: { iceServers: NET_CONFIG.iceServers.concat(extraIce) } });
+const hasTurn = () => NET_CONFIG.iceServers.concat(extraIce).some(s => [].concat(s.urls).some(u => /^turns?:/.test(u)));
+// direct path or through a TURN relay?
+async function connKind(conn) {
+  const pc = conn && conn.peerConnection;
+  if (!pc) return '';
+  try {
+    const st = await pc.getStats();
+    let pair = null;
+    st.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId); });
+    if (!pair) st.forEach(r => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r; });
+    if (!pair) return '';
+    const a = st.get(pair.localCandidateId), b = st.get(pair.remoteCandidateId);
+    return (a && a.candidateType === 'relay') || (b && b.candidateType === 'relay') ? 'relay' : 'direct';
+  } catch (e) { return ''; }
+}
+function setNetStatus(text) { net.status = text; const el = $('mpstatus'); if (el) el.textContent = text; }
+const randomCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+function myName() {
+  const el = $('mpname');
+  const n = (el && el.value.trim()) || localStorage.getItem('on_name') || 'Gracz' + Math.floor(Math.random() * 90 + 10);
+  localStorage.setItem('on_name', n);
+  return cleanName(n);
+}
+function peerError(err) {
+  const msg = { 'peer-unavailable': `Nie znaleziono gry o kodzie ${net.code}.`, 'network': 'Brak połączenia z serwerem pośredniczącym.',
+    'server-error': 'Serwer pośredniczący nie odpowiada.', 'browser-incompatible': 'Ta przeglądarka nie obsługuje WebRTC.' }[err.type];
+  return msg || `Błąd połączenia (${err.type || err}).`;
+}
+
+// ---- lobby: a list of open games without a server of our own.
+// The first copy of the game to claim the fixed id "<prefix>lobby" keeps the list (the registry);
+// every other copy connects to it. Hosts of public games report themselves every few seconds.
+// If the registry closes, the others notice and one of them takes over.
+const LOBBY_ID = NET_PREFIX + 'lobby';
+const lobby = { peer: null, gen: 0, role: '', conn: null, members: new Map(), games: new Map(), list: [], lastList: 0, retryT: 0.2, regT: 0, sendT: 0 };
+function lobbyReset(delay = 0.5 + Math.random() * 2) {
+  lobby.gen++;
+  if (lobby.peer) { try { lobby.peer.destroy(); } catch (e) {} }
+  lobby.peer = null; lobby.conn = null; lobby.role = ''; lobby.members.clear();
+  lobby.retryT = delay;
+}
+function lobbyStart() {
+  if (!window.Peer) return;
+  const gen = ++lobby.gen;
+  const peer = lobby.peer = new Peer(LOBBY_ID, peerOpts());
+  peer.on('open', () => { if (gen !== lobby.gen) return; lobby.role = 'registry'; lobby.lastList = performance.now(); });
+  peer.on('connection', c => {
+    c.on('open', () => lobby.members.set(c.peer, c));
+    c.on('data', d => { if (gen === lobby.gen) lobbyRegistryReceive(d); });
+    c.on('close', () => lobby.members.delete(c.peer));
+  });
+  peer.on('error', err => {
+    if (gen !== lobby.gen) return;
+    if (err.type === 'unavailable-id') { try { peer.destroy(); } catch (e) {} lobbyJoin(); }   // someone keeps the list already
+    else lobbyReset(5 + Math.random() * 5);
+  });
+  peer.on('disconnected', () => { if (gen === lobby.gen && !peer.destroyed) peer.reconnect(); });
+}
+function lobbyJoin() {
+  const gen = ++lobby.gen;
+  const peer = lobby.peer = new Peer(peerOpts());
+  lobby.role = 'joining'; lobby.lastList = performance.now();
+  peer.on('open', () => {
+    if (gen !== lobby.gen) return;
+    const c = lobby.conn = peer.connect(LOBBY_ID, { reliable: true });
+    c.on('open', () => { if (gen === lobby.gen) { lobby.role = 'member'; lobby.lastList = performance.now(); } });
+    c.on('data', d => {
+      if (gen !== lobby.gen || !d || d.t !== 'list' || !Array.isArray(d.l)) return;
+      lobby.list = d.l.map(cleanGame).filter(Boolean); lobby.lastList = performance.now(); renderLobby();
+    });
+    c.on('close', () => { if (gen === lobby.gen) lobbyReset(); });
+  });
+  peer.on('error', () => { if (gen === lobby.gen) lobbyReset(); });
+}
+// a game entry from someone else: check every field
+function cleanGame(g) {
+  if (!g || !/^[A-Z0-9]{4}$/.test(g.code)) return null;
+  return { code: g.code, name: cleanName(g.name), n: clamp(g.n | 0, 1, MAX_PLAYERS), threat: clamp(g.threat | 0, 0, 999), task: clamp(g.task | 0, 0, 9999) };
+}
+function lobbyRegistryReceive(d) {
+  if (!d) return;
+  if (d.t === 'reg') { const g = cleanGame(d); if (g) lobby.games.set(g.code, { ...g, at: performance.now() }); }
+  else if (d.t === 'unreg' && typeof d.code === 'string') lobby.games.delete(d.code);
+}
+function myGameEntry() {
+  return { t: 'reg', code: net.code, name: player.name, n: players.length, threat: game.threat, task: game.taskN };
+}
+function updateLobby(dt) {
+  if (!window.Peer) return;
+  const now = performance.now();
+  if (!lobby.peer) { if ((lobby.retryT -= dt) <= 0) lobbyStart(); return; }
+  if (lobby.role !== 'registry' && now - lobby.lastList > 12000) { lobbyReset(); return; }   // the list keeper is gone
+  // our own public game
+  if (net.mode === 'host' && net.public && net.code && net.peer && net.peer.open && (lobby.regT -= dt) <= 0) {
+    lobby.regT = 4;
+    const e = myGameEntry();
+    if (lobby.role === 'registry') lobbyRegistryReceive(e);
+    else if (lobby.role === 'member') sendTo(lobby.conn, e);
+  }
+  if (lobby.role === 'registry' && (lobby.sendT -= dt) <= 0) {
+    lobby.sendT = 2;
+    for (const [code, g] of lobby.games) if (now - g.at > 15000) lobby.games.delete(code);
+    const l = [...lobby.games.values()].map(({ at, ...g }) => g);
+    for (const c of lobby.members.values()) sendTo(c, { t: 'list', l });
+    lobby.list = l; lobby.lastList = now;
+    renderLobby();
+  }
+}
+// on its own timer: it must also work in a background tab and in the menu (no animation frames there)
+setInterval(() => updateLobby(0.5), 500);
+function renderLobby() {
+  const el = $('lobby');
+  if (!el || state !== 'menu') return;
+  const games = lobby.list.filter(g => g.code !== net.code);
+  if (!window.Peer) { el.innerHTML = ''; return; }
+  if (!games.length) {
+    el.innerHTML = `<div class="empty">${lobby.role === 'member' || lobby.role === 'registry' ? 'Brak otwartych gier — stwórz własną.' : 'Łączenie z lobby...'}</div>`;
+    return;
+  }
+  el.innerHTML = '<div class="lh">OTWARTE GRY</div>' + games.map(g => `<div class="lg">
+      <span class="lc">${esc(g.code)}</span><span class="ln">${esc(g.name)}</span>
+      <span class="li">${g.n}/${MAX_PLAYERS} · zadanie ${g.task} · zagrożenie ${g.threat}</span>
+      ${g.n < MAX_PLAYERS ? `<div class="go alt small" data-act="joinc" data-code="${esc(g.code)}">DOŁĄCZ</div>` : '<span class="li">pełna</span>'}
+    </div>`).join('');
+}
+function startHost() {
+  if (!window.Peer) { setNetStatus('Nie udało się wczytać biblioteki sieciowej (PeerJS).'); return false; }
+  net.mode = 'host'; player.id = 0; player.name = myName(); net.nextId = 1;
+  net.public = !$('mppublic') || $('mppublic').checked; lobby.regT = 0;
+  const open = () => {
+    net.code = randomCode();
+    const peer = net.peer = new Peer(NET_PREFIX + net.code, peerOpts());
+    peer.on('open', () => { notice(`Gra co-op otwarta — kod: ${net.code}`); });
+    peer.on('connection', conn => {
+      conn.on('open', () => {
+        conn.lastSeen = performance.now(); net.conns.set(conn.peer, conn);
+        setTimeout(async () => { conn.kind = await connKind(conn); }, 1500);
+      });
+      conn.on('data', d => { conn.lastSeen = performance.now(); hostReceive(conn, d); });
+      conn.on('close', () => dropConn(conn));
+    });
+    peer.on('error', err => {
+      if (err.type === 'unavailable-id') { peer.destroy(); open(); return; }   // code taken: pick another
+      notice(peerError(err));
+    });
+    peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+  };
+  iceReady.then(open);
+  return true;
+}
+function dropConn(conn) {
+  if (!net.conns.has(conn.peer)) return;
+  net.conns.delete(conn.peer);
+  try { conn.close(); } catch (e) {}
+  if (!conn.pid) return;
+  const p = players.find(q => q.id === conn.pid);
+  if (p) notice(`${p.name} opuścił grę`);
+  removeRemote(conn.pid);
+  broadcast({ t: 'leave', id: conn.pid });
+}
+function startJoin() {
+  const code = ($('mpcode').value || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{4}$/.test(code)) { setNetStatus('Wpisz 4-znakowy kod gry od hosta.'); return; }
+  if (!window.Peer) { setNetStatus('Nie udało się wczytać biblioteki sieciowej (PeerJS).'); return; }
+  if (net.peer) net.peer.destroy();
+  net.mode = 'client'; net.code = code; net.ready = false; player.name = myName();
+  setNetStatus('Łączenie...');
+  clearTimeout(net.joinTimer);
+  net.joinTimer = setTimeout(() => {   // the host exists but no network path was found
+    if (net.ready || net.mode !== 'client' || state !== 'menu') return;
+    net.peer && net.peer.destroy(); net.peer = null; net.mode = 'solo';
+    setNetStatus(hasTurn() ? 'Nie udało się połączyć z hostem (także przez serwer TURN).'
+      : 'Nie udało się połączyć z hostem. Jeśli któreś z was ma internet mobilny lub sieć firmową, potrzebny jest serwer TURN (NET_CONFIG w index.html).');
+  }, NET_CONFIG.joinTimeout);
+  iceReady.then(() => {
+  if (net.mode !== 'client' || net.code !== code) return;
+  const peer = net.peer = new Peer(peerOpts());
+  peer.on('open', () => {
+    const conn = net.host = peer.connect(NET_PREFIX + code, { reliable: true });
+    conn.on('open', () => {
+      setNetStatus('Połączono, czekam na hosta...'); sendTo(conn, { t: 'hello', name: player.name });
+      setTimeout(async () => { net.kind = await connKind(conn); }, 1500);
+    });
+    conn.on('data', d => { net.lastHost = performance.now(); clientReceive(d); });
+    conn.on('close', hostLost);
+  });
+  peer.on('error', err => {
+    if (state === 'menu') { setNetStatus(peerError(err)); net.mode = 'solo'; clearTimeout(net.joinTimer); }
+    else if (err.type !== 'peer-unavailable') notice(peerError(err));
+  });
+  });
+}
+function hostLost() {
+  if (state === 'ended') return;
+  if (state === 'menu') { setNetStatus('Host zamknął połączenie.'); net.mode = 'solo'; return; }
+  state = 'ended';
+  mouseDown = rightDown = false;
+  document.exitPointerLock();
+  showOverlay('ended');
+}
+addEventListener('beforeunload', () => {
+  if (net.mode === 'host' && lobby.role === 'member') sendTo(lobby.conn, { t: 'unreg', code: net.code });
+  if (net.peer) net.peer.destroy();
+  if (lobby.peer) lobby.peer.destroy();
+});
+// ---- per-frame
+function updateNet(dt) {
+  if (net.mode === 'solo') return;
+  updateRemotes(dt);
+  if (state === 'menu') return;
+  if ((net.sendT -= dt) <= 0) {
+    net.sendT = 0.05;   // 20 updates / s
+    player.yaw = yaw.rotation.y; player.pitch = pitch.rotation.x; player.w = inv.cur;
+    const msg = remoteState(player);
+    if (net.mode === 'host') broadcast(msg); else sendTo(net.host, msg);
+  }
+  if (net.mode === 'host' && (net.taskT -= dt) <= 0) {
+    net.taskT = 0.5;
+    if (net.conns.size) broadcast(taskState());
+    // a closed tab doesn't always fire 'close': drop players that went silent
+    const now = performance.now();
+    for (const c of [...net.conns.values()]) if (now - c.lastSeen > NET_TIMEOUT) dropConn(c);
+  }
+  if (net.mode === 'client' && net.ready && performance.now() - net.lastHost > NET_TIMEOUT * 1.6) hostLost();
+  if (net.mode === 'client' && net.ready && (net.pingT -= dt) <= 0) { net.pingT = 2; sendTo(net.host, { t: 'ping', at: performance.now() }); }
+  if (net.mode === 'host' && (net.zT -= dt) <= 0) {
+    net.zT = 0.1;   // zombies: 10 updates / s, only the ones near each client
+    for (const c of net.conns.values()) {
+      const p = c.pid && players.find(q => q.id === c.pid);
+      if (p) sendTo(c, zombieSnapshot(p));
+    }
+  }
+  if (net.mode === 'host' && (net.envT -= dt) <= 0) {
+    net.envT = 1;
+    for (const p of players) if (!p.local) prepareAround(p.pos.x, p.pos.z);
+    sendWorldAll();
+  }
+}
+
+// ================================================================ game state
+let state = 'menu';   // menu | playing | paused | dead
+
+function newGame() {
+  resetPlayer();
+  camera.rotation.z = 0;
+  const host = net.mode !== 'client';   // a co-op client gets no zombies of its own (the host's are synced in step 3)
+  if (!host) { zombies.forEach(zb => zb.g && dropZombieMesh(zb)); zombies.length = 0; zombieById.clear(); }
+  for (const s of settlements) { s.pop = 6 + Math.floor(Math.random() * 5); if (host) { populateSettlement(s, s.pop, 0); placeSettlementLoot(s); } }
+  for (const p of pois) {
+    const [a, b] = POI_TYPES[p.type].zombies;
+    p.pop = a + Math.floor(Math.random() * (b - a + 1));
+    if (host) populateSettlement(p, p.pop, p.tough ? 1 : 0);
+  }
+  placePlayer(randomSpawnPoint());
+  setFlash(true);
+  game.nextTaskT = 1.5;
+}
+function respawn() {
+  task && task.onDeath && task.onDeath(player);
+  player.hp = 100; player.alive = true; player.hurt = 0; player.reloading = 0;
+  WEAPONS.forEach((w, i) => { if (w.max !== Infinity) inv.reserve[i] = Math.floor(inv.reserve[i] / 2); });
+  camera.rotation.z = 0; pitch.position.y = EYE;
+  const c = game.camp;
+  placePlayer(c ? randomSpawnPoint(c, 250, 1500, 60) : randomSpawnPoint());
+  notice(c ? `Odrodzenie w okolicy obozu (${c.name})` : 'Odrodzenie w losowym miejscu');
+}
+function die() {
+  player.alive = false;
+  game.deaths++;
+  state = 'dead';
+  mouseDown = rightDown = false;
+  scopeEl.style.display = 'none';
+  mapOpen = false; mapEl.style.display = 'none';
+  document.exitPointerLock();
+  setTimeout(() => showOverlay('dead'), 1200);
+}
+overlay.addEventListener('click', e => {
+  if (e.target.closest('input, label')) return;
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  initAudio();
+  if (state === 'ended') { location.reload(); return; }
+  if (state === 'menu') {
+    if (act === 'solo') { player.name = myName(); }
+    else if (act === 'host') { if (!startHost()) return; }
+    else if (act === 'join') { startJoin(); return; }
+    else if (act === 'joinc') { $('mpcode').value = e.target.closest('[data-act]').dataset.code; startJoin(); return; }
+    else if (!(act === 'play' && net.mode === 'client' && net.ready)) return;
+    newGame(); state = 'paused';
+    showOverlay('pause');   // shown until the mouse is captured (the browser may refuse the first time)
+  }
+  else if (state === 'dead') { respawn(); state = 'paused'; }
+  const p = renderer.domElement.requestPointerLock();
+  if (p && p.catch) p.catch(() => {});
+});
+document.addEventListener('pointerlockchange', () => {
+  mouseDown = rightDown = false; triggerQueued = false;
+  if (document.pointerLockElement === renderer.domElement) {
+    if (state === 'paused') { state = 'playing'; overlay.classList.add('hidden'); }
+  } else if (state === 'playing') {
+    state = 'paused';
+    showOverlay('pause');
+  }
+});
+
+// ================================================================ loop
+// fog-free landmarks further than the camera's far plane are pulled in along the view line and scaled down,
+// so they keep their on-screen size (kept a little thicker far away so they don't vanish)
+const FAR_PLACE = 420;
+function placeFar(o, x, y, z, s, sprite) {
+  const P = yaw.position, dx = x - P.x, dy = y - P.y, dz = z - P.z, d = Math.hypot(dx, dz);
+  const k = d > FAR_PLACE ? FAR_PLACE / d : 1, thick = Math.max(1, d / 300);
+  o.position.set(P.x + dx * k, P.y + dy * k, P.z + dz * k);
+  if (sprite) o.scale.setScalar(s * k * Math.min(thick, 3));
+  else o.scale.set(s * k * thick, k, s * k * thick);
+}
+const clock = new THREE.Clock();
+let blinkT = 0;
+let lastFrameAt = 0;
+function frame() {
+  lastFrameAt = performance.now();
+  const dt = Math.min(clock.getDelta(), 0.05);
+  simulate(dt);
+  render(dt);
+  requestAnimationFrame(frame);
+}
+// a hidden tab (or covered window) gets no animation frames: in co-op keep the world and the connection
+// running on a timer. Browsers slow background timers down to ~1/s, so elapsed time is simulated in small steps.
+setInterval(() => {
+  if (net.mode === 'solo' || performance.now() - lastFrameAt < 250) return;
+  let left = Math.min(clock.getDelta(), 2);
+  while (left > 1e-4) { const dt = Math.min(left, 0.05); simulate(dt); left -= dt; }
+}, 50);
+function simulate(dt) {
+  // in co-op the world doesn't stop when you open the menu
+  if (state === 'playing' || (state === 'paused' && net.mode !== 'solo')) {
+    if (state === 'playing') { updatePlayer(dt); updatePickups(dt); updateInteract(dt); } else player.sprinting = false;
+    updateZombies(dt);
+    updateDirector(dt);
+    updateTask(dt);
+    updateGrenades(dt);
+    groanCooldown -= dt;
+  } else if (state === 'dead') {
+    updateZombies(dt);
+    pitch.position.y = Math.max(0.3, pitch.position.y - dt * 2);
+    camera.rotation.z = Math.min(0.5, camera.rotation.z + dt * 0.8);
+  }
+  updateNet(dt);
+  updatePOIs(dt);
+  if (state === 'playing' || (state === 'paused' && net.mode !== 'solo')) updateRespawns(dt);
+}
+function render(dt) {
+  updateChunks();
+  updateParticles(dt);
+  updateTracers(dt);
+  updateLamps(dt);
+  boomLight.intensity = Math.max(0, boomLight.intensity - dt * 400);
+  const P = yaw.position;
+  blinkT += dt;
+  towerBlink.forEach((s, i) => {
+    s.visible = Math.sin(blinkT * 3 + i * 1.5) > 0;
+    placeFar(s, s.userData.x ??= s.position.x, s.userData.y ??= s.position.y, s.userData.z ??= s.position.z, s.userData.s ??= s.scale.x, true);
+  });
+  // objective beams
+  const ms = taskMarkers().filter(m => m.beam);
+  beams.forEach((b, i) => {
+    const m = ms[i];
+    b.visible = !!m;
+    if (m) { placeFar(b, m.x, groundHeight(m.x, m.z), m.z, 1, false); b.material.color.setHex(m.beam); }
+  });
+  // shadows, sky and water follow the player
+  const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4;
+  moonLight.position.set(sx + MOON_DIR.x * 2, P.y + MOON_DIR.y * 2, sz + MOON_DIR.z * 2);
+  moonLight.target.position.set(sx, P.y, sz);
+  sky.position.copy(P);
+  water.position.set(Math.round(P.x / 50) * 50, WATER, Math.round(P.z / 50) * 50);
+  if (player.nv) nvNoiseEl.style.backgroundPosition = `${(Math.random() * 256) | 0}px ${(Math.random() * 256) | 0}px`;
+  updateHUD(dt);
+  renderer.render(scene, camera);
+}
+
+resetPlayer();
+placePlayer(randomSpawnPoint());
+showOverlay('menu');
+frame();
+
+// debug hook for testing without pointer lock: only with ?debug in the address (e.g. index.html?debug)
+if (DEBUG) window.__game = {
+  start() { initAudio(); newGame(); state = 'playing'; overlay.classList.add('hidden'); },
+  get state() { return state; }, get task() { return task; }, pois, player, updateRespawns, players, zombies, settlements, game, inv, pickups, yaw, pitch, TOWER,
+  fire, equip, pickWeapon, groundHeight, setNV, setSupp, nextTask, claimCamp, wakeZombie, makeNoise, setFlash,
+  tp(x, z) { placePlayer({ x, z }); }, net, startHost,
+  join(code) { $('mpcode').value = code; startJoin(); },
+  play() { state = 'playing'; overlay.classList.add('hidden'); }, interactables,
+  setTask(type) { if (task && task.cancel) task.cancel(); task = TASKS[type](); task.type = type; },
+};
+</script>
+</body>
+</html>

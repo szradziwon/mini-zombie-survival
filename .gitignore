@@ -1,0 +1,5 @@
+# local dev settings (Claude Code preview server)
+.claude/
+__pycache__/
+# old wave-based version, kept locally only
+backup/
