@@ -298,27 +298,42 @@ const POI_TYPES = {
   convoy:   { name: 'Rozbity konwój',   r: 14, zombies: [3, 5] },
   logging:  { name: 'Wyrąb',            r: 14, zombies: [3, 5] },
   cemetery: { name: 'Leśny cmentarz',   r: 13, zombies: [5, 8] },
+  outpost:  { name: 'Opuszczony posterunek', r: 14, zombies: [3, 6] },   // extra set, placed after the others
 };
 const pois = [];
 {
   const rng = mulberry32(WORLD_SEED ^ 0xabcdef);
-  const types = Object.keys(POI_TYPES);
-  for (let tries = 0; tries < 8000 && pois.length < 64; tries++) {
-    const x = (rng() * 2 - 1) * (HALF - 200), z = (rng() * 2 - 1) * (HALF - 200);
+  const types = Object.keys(POI_TYPES).filter(t => t !== 'outpost');
+  // a flat, dry forest spot away from villages, the tower and other locations
+  const siteOk = (x, z, gap) => {
     const h = baseHeight(x, z);
-    if (h < 5 || h > 320 || forestDensity(x, z) < 0.4) continue;
-    if (settlements.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 250)) continue;
-    if (Math.hypot(TOWER.x - x, TOWER.z - z) < 200 || pois.some(p => Math.hypot(p.x - x, p.z - z) < 380)) continue;
+    if (h < 5 || h > 320 || forestDensity(x, z) < 0.4) return false;
+    if (settlements.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 250)) return false;
+    if (Math.hypot(TOWER.x - x, TOWER.z - z) < 200 || pois.some(p => Math.hypot(p.x - x, p.z - z) < gap)) return false;
     let dev = 0, wet = false;
     for (let k = 0; k < 8; k++) for (const r of [10, 22]) {
       const hh = baseHeight(x + Math.cos(k * Math.PI / 4) * r, z + Math.sin(k * Math.PI / 4) * r);
       dev = Math.max(dev, Math.abs(hh - h)); if (hh < 2.5) wet = true;
     }
-    if (wet || dev > 5) continue;
-    const type = types[Math.floor(rng() * types.length)], T = POI_TYPES[type];
+    return !wet && dev <= 5;
+  };
+  const addPOI = (x, z, type) => {
+    const T = POI_TYPES[type];
     let sum = 0;
     for (let k = 0; k < 12; k++) sum += rawHeight(x + Math.cos(k / 12 * 6.28) * T.r * 0.6, z + Math.sin(k / 12 * 6.28) * T.r * 0.6);
     pois.push({ id: pois.length, type, name: T.name, x, z, r: T.r, h: sum / 12, placed: [], found: false, cleared: false, group: null, lootSpawned: false });
+  };
+  for (let tries = 0; tries < 8000 && pois.length < 64; tries++) {
+    const x = (rng() * 2 - 1) * (HALF - 200), z = (rng() * 2 - 1) * (HALF - 200);
+    if (!siteOk(x, z, 380)) continue;
+    addPOI(x, z, types[Math.floor(rng() * types.length)]);
+  }
+  // abandoned outposts: a second, separate set scattered between the other locations
+  const rng2 = mulberry32(WORLD_SEED ^ 0x5eed05);
+  for (let tries = 0, n = 0; tries < 8000 && n < 36; tries++) {
+    const x = (rng2() * 2 - 1) * (HALF - 200), z = (rng2() * 2 - 1) * (HALF - 200);
+    if (!siteOk(x, z, 260)) continue;
+    addPOI(x, z, 'outpost'); n++;
   }
   for (const p of pois) addFlat({ x: p.x, z: p.z, h: p.h, r: p.r + 2, fr: 14 });
   if (DEBUG) console.log(`[świat] osady: ${settlements.length}, minilokacje: ${pois.length}, wieża: ${TOWER.x.toFixed(0)}, ${TOWER.z.toFixed(0)} (${TOWER.h.toFixed(0)} m)`);
@@ -642,7 +657,7 @@ function getChunkInfo(cx, cz) {
       if (nearSpecial(x, z, 6)) continue;
       const sl = Math.abs(groundHeight(x + 2, z) - groundHeight(x - 2, z)) + Math.abs(groundHeight(x, z + 2) - groundHeight(x, z - 2));
       if (sl > 5) continue;
-      const h = (7 + r3 * 8) * (y > 250 ? 0.75 : 1), w = 0.85 + r4 * 0.3;
+      const h = (12 + r3 * 12) * (y > 250 ? 0.75 : 1), w = 0.85 + r4 * 0.3;
       trees.push({ x, z, y, h, w, ry: r2 * 6.28, c: (r3 * 8) | 0 });
       addCollider(x, z, 0.5 * w, 0.5 * w, y - 1, y + h);
     }
@@ -664,10 +679,11 @@ function buildChunk(cx, cz) {
     const d = new THREE.Object3D();
     info.trees.forEach((t, i) => {
       d.position.set(t.x, t.y - 0.3, t.z); d.rotation.set(0, t.ry, 0);
-      d.scale.set(t.w * t.h / 9, t.h * 0.55, t.w * t.h / 9); d.updateMatrix(); trunks.setMatrixAt(i, d.matrix);
+      const rs = 6 + t.h * 0.42;   // crown width grows slower than height: tall, slim spruces
+      d.scale.set(t.w * rs / 9, t.h * 0.55, t.w * rs / 9); d.updateMatrix(); trunks.setMatrixAt(i, d.matrix);
       [[0.22, 0.42, 0.26], [0.45, 0.36, 0.2], [0.66, 0.34, 0.13]].forEach(([y0, hh, rad], k) => {
         d.position.set(t.x, t.y + t.h * y0, t.z);
-        d.scale.set(t.h * rad * t.w, t.h * hh, t.h * rad * t.w); d.updateMatrix();
+        d.scale.set(rs * rad * t.w, t.h * hh, rs * rad * t.w); d.updateMatrix();
         cones[k].setMatrixAt(i, d.matrix); cones[k].setColorAt(i, TREE_COLS[t.c]);
       });
     });
@@ -931,8 +947,8 @@ function makeLogPile(x, z, y, rot, rng) {
   im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); BT.add(im);
   rot ? addCollider(x, z, 2, len, y, y + 1.1) : addCollider(x, z, len, 2, y, y + 1.1);
 }
-function makeHuntingStand(x, z, y, rot) {
-  const g = new THREE.Group(), H = 3.6;
+function makeHuntingStand(x, z, y, rot, H = 3.6) {
+  const g = new THREE.Group();
   for (const [lx, lz] of [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]]) {
     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, H, 6), barkMat); leg.position.set(lx, H / 2, lz); g.add(leg);
   }
@@ -940,7 +956,7 @@ function makeHuntingStand(x, z, y, rot) {
   const hole = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.35, 0.05), windowMat); hole.position.set(0, H + 0.9, 0.81); g.add(hole);
   const roof = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.8, 4), roofMat); roof.rotation.y = Math.PI / 4; roof.position.y = H + 1.7; g.add(roof);
   for (const lx of [-0.25, 0.25]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, H + 0.3, 0.06), barkMat); rail.position.set(lx, H / 2, 1.3); rail.rotation.x = -0.3; g.add(rail); }
-  for (let i = 0; i < 7; i++) { const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.05), barkMat); rung.position.set(0, 0.4 + i * 0.5, 1.3 - (0.4 + i * 0.5 - H / 2) * 0.31); g.add(rung); }
+  for (let i = 0, n = Math.floor(H / 0.5); i < n; i++) { const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.05), barkMat); rung.position.set(0, 0.4 + i * 0.5, 1.3 - (0.4 + i * 0.5 - H / 2) * 0.31); g.add(rung); }
   g.position.set(x, y, z); g.rotation.y = rot * Math.PI / 2; meshify(g); BT.add(g);
   addCollider(x, z, 1.6, 1.6, y, y + H + 2);
 }
@@ -1029,6 +1045,23 @@ function buildPOI(p) {
       for (let i = 0, n = 3 + Math.floor(rng() * 2); i < n; i++) { q = spot(2.6, 3, R); if (q) makeLogPile(q.x, q.z, y, rng() < .5, rng); }
       q = spot(5, 4, R - 3); if (q) makeHouse(q.x, q.z, y, rot4(), rng, 'plank');
       for (let i = 0; i < 2; i++) { q = spot(1.2, 3, R); if (q) makeCrates(q.x, q.z, y, rng); }
+      break;
+    }
+    case 'outpost': {   // watchtower, a guard hut, sandbag posts around, supplies left behind
+      let q = spot(1.8, 3, 7); if (q) makeHuntingStand(q.x, q.z, y, rot4(), 6.5);
+      q = spot(5.2, 4, R - 5); if (q) makeHouse(q.x, q.z, y, rot4(), rng, 'plank');
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2 + 0.6 + rng() * 0.3, d = R - 2.5, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+        if (p.placed.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 2)) continue;
+        p.placed.push({ x, z, r: 1.8 });
+        makeSandbags(x, z, y, Math.abs(Math.cos(a)) > 0.7, 3);
+      }
+      for (let i = 0, n = 1 + Math.floor(rng() * 2); i < n; i++) { q = spot(1.6, 5, R + 2); if (q) makeBarrier(q.x, q.z, y, rng); }
+      for (let i = 0, n = 2 + Math.floor(rng() * 2); i < n; i++) { q = spot(1.2, 3, R - 2); if (q) makeCrates(q.x, q.z, y, rng); }
+      q = spot(1.5, 2, 6); if (q) makeCampfire(q.x, q.z, y, false);
+      p.loot.push('ammo');
+      if (rng() < 0.35) p.weapon = rng() < 0.5 ? 3 : 4;   // rifle or sniper
+      if (rng() < 0.2) p.loot.push('nv');
       break;
     }
     case 'cemetery': {
@@ -1322,7 +1355,7 @@ const players = [player];
 const zombieCanSee = p => p.alive;
 let nextEntityId = 1;   // ids for zombies / pickups, used by the network layer
 // network state (the code that drives it lives in the "co-op" section further down)
-const MAX_PLAYERS = 4, NET_PREFIX = 'mini-zombie-survival-v1-', NET_TIMEOUT = 6000;
+const MAX_PLAYERS = 8, NET_PREFIX = 'mini-zombie-survival-v2-', NET_TIMEOUT = 6000;
 // ---- network settings
 // STUN lets two players behind ordinary home routers find a direct path. Behind stricter networks
 // (mobile internet, carrier-grade NAT, some offices) only a TURN relay works: get one (e.g. a free
@@ -1364,6 +1397,7 @@ const EYE_TYPES = {
   normal: { color: 0xff2a10 },
   runner: { color: 0xffd21a },
   brute:  { color: 0xff6a00 },
+  mutant: { color: 0xc040ff },
 };
 for (const t of Object.values(EYE_TYPES)) {
   t.mesh = new THREE.MeshBasicMaterial({ color: t.color, fog: false, toneMapped: false });
@@ -1376,7 +1410,7 @@ const MAT_R = 135, DEMAT_R = 170, LOSE_R = 125;
 
 const zombies = [];
 const zombieById = new Map();
-const ZTYPE = ['normal', 'runner', 'brute'];
+const ZTYPE = ['normal', 'runner', 'brute', 'mutant'];
 let hitMeshes = [], hitDirty = true;
 
 function zombieStats(threat, rng = Math.random, force = null) {
@@ -1406,7 +1440,7 @@ function createZombie(x, z, opts = {}) {
 function buildZombieMesh(zb) {
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
-  const skin = new THREE.MeshStandardMaterial({ color: zb.type === 'brute' ? 0x6a7a55 : SKINS[Math.floor(Math.random() * SKINS.length)], roughness: 0.9 });
+  const skin = new THREE.MeshStandardMaterial({ color: zb.type === 'mutant' ? 0x7a5a86 : zb.type === 'brute' ? 0x6a7a55 : SKINS[Math.floor(Math.random() * SKINS.length)], roughness: 0.9 });
   const cloth = new THREE.MeshStandardMaterial({ color: CLOTHES[Math.floor(Math.random() * CLOTHES.length)], roughness: 1 });
   const pants = new THREE.MeshStandardMaterial({ color: 0x23262e, roughness: 1 });
   zb.mats = [skin, cloth, pants]; zb.hitMeshes = []; zb.eyes = [];
@@ -1463,12 +1497,41 @@ function sleepZombie(zb) {
 // loud things wake up zombies around them, also ones whose meshes don't exist yet
 function makeNoise(x, z, r) {
   if (net.mode === 'client') { sendTo(net.host, { t: 'noise', x: r2(x), z: r2(z), r: Math.round(r) }); return; }   // the host wakes them
+  addGunHeat(x, z, r);
   for (const zb of zombies) {
     if (zb.dead || zb.state !== 'idle') continue;
     const d = Math.hypot(zb.x - x, zb.z - z);
     if (d < r) wakeZombie(zb, 0.15 + d / 45 + Math.random() * 0.3);
   }
 }
+// ---- long, loud shooting draws a horde out of the forest.
+// Every loud shot adds "heat" to the shooter; it fades by itself, so single shots are fine,
+// but a long firefight (a whole rifle magazine, minutes of shotgun) brings them running.
+// Suppressed shots and the bat are too quiet to count.
+const HEAT_DECAY = 1.0, HEAT_MIN_NOISE = 20;
+const heatLimit = () => Math.max(12, 20 - game.threat);
+function addGunHeat(x, z, r) {
+  if (r < HEAT_MIN_NOISE) return;
+  const p = players.find(q => q.alive && Math.hypot(q.pos.x - x, q.pos.z - z) < 6);
+  if (p) p.heat = (p.heat || 0) + r / 40;
+}
+function updateGunHeat(dt) {
+  if (net.mode === 'client') return;
+  for (const p of players) {
+    p.heat = Math.max(0, (p.heat || 0) - HEAT_DECAY * dt);
+    p.hordeCd = Math.max(0, (p.hordeCd || 0) - dt);
+    const lim = heatLimit();
+    if (p.heat > lim * 0.6 && !p.heatWarned && p.hordeCd <= 0) { p.heatWarned = true; reward(p, { msg: 'Strzelanina niesie się po lesie... coś nadciąga' }); }
+    if (p.heat < lim * 0.3) p.heatWarned = false;
+    if (p.heat < lim || p.hordeCd > 0 || !p.alive) continue;
+    p.heat = 0; p.hordeCd = 60;
+    const n = Math.min(24, 6 + game.threat * 2 + Math.floor(Math.random() * 4));
+    for (let i = 0; i < n; i++) spawnHunter(p.pos.x, p.pos.z, 60, 100, { stats: zombieStats(game.threat, Math.random, Math.random() < 0.4 ? 'runner' : null) });
+    for (const q of players) if (q.alive && Math.hypot(q.pos.x - p.pos.x, q.pos.z - p.pos.z) < 150)
+      reward(q, { big: 'HORDA Z LASU', sub: 'Strzały ściągnęły zombie z całej okolicy!' });
+  }
+}
+
 // `by` = id of the player who did it (kills are credited to them)
 function damageZombie(zb, dmg, point, head, by = player.id) {
   if (zb.dead) return false;
@@ -1509,16 +1572,22 @@ function spawnHunter(cx, cz, minR, maxR, opts = {}) {
   return null;
 }
 // a few sleeping zombies in the woods, created the first time a chunk is visited
-function spawnWanderers(info) {
+// forest wanderers: every chunk may get a few zombies that roam far (90-160 m from where they appeared);
+// the chunk remembers how many it had and tops them up when nobody is near (see updateRespawns)
+const WANDER_CHANCE = 0.6, WANDER_R = [90, 160];
+function spawnWanderers(info, n = null) {
   if (net.mode === 'client') return;   // the host owns all zombies
   const rng = Math.random;
-  let n = rng() < 0.32 + game.threat * 0.04 ? 1 + Math.floor(rng() * (2 + game.threat * 0.3)) : 0;
+  if (n === null) {
+    n = rng() < WANDER_CHANCE + game.threat * 0.05 ? 1 + Math.floor(rng() * (2 + game.threat * 0.3)) : 0;
+    info.want = n; info.wz = [];
+  }
   const bx = info.cx * CHUNK, bz = info.cz * CHUNK;
-  for (let k = 0; k < 10 && n > 0; k++) {
+  for (let k = 0; k < n * 6 && n > 0; k++) {
     const x = bx + rng() * CHUNK, z = bz + rng() * CHUNK;
     if (!isLand(x, z) || nearSpecial(x, z, 25) || Math.abs(x) > EDGE || Math.abs(z) > EDGE) continue;
     if (players.some(p => Math.hypot(p.pos.x - x, p.pos.z - z) < 70)) continue;
-    createZombie(x, z); n--;
+    info.wz.push(createZombie(x, z, { patrol: true, pr: WANDER_R[0] + rng() * (WANDER_R[1] - WANDER_R[0]) })); n--;
   }
 }
 function populateSettlement(s, count, threat) {
@@ -1693,7 +1762,7 @@ function animateZombie(zb, g, sp, dt, rcx, rsx) {
   g.position.y = groundHeight(g.position.x, g.position.z) + Math.abs(Math.sin(zb.walk)) * 0.04 * ls;
 
   const pd = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
-  const eyeS = zb.state === 'awake' ? Math.max(0.32, pd * 0.014) * (zb.type === 'brute' ? 1.3 : 1) / zb.scale : 0.22;
+  const eyeS = zb.state === 'awake' ? Math.max(0.32, pd * 0.014) * (zb.type === 'brute' || zb.type === 'mutant' ? 1.3 : 1) / zb.scale : 0.22;
   for (const e of zb.eyes) e.scale.set(eyeS, eyeS, 1);
 
   if ((zb.groanT -= dt) <= 0) {
@@ -1917,6 +1986,13 @@ function updateRespawns(dt) {
   if ((respawnT -= dt) > 0) return;
   respawnT = 2;
   const farFrom = (L, d) => players.every(p => Math.hypot(p.pos.x - L.x, p.pos.z - L.z) > d);
+  // forest wanderers come back in chunks nobody is near
+  if (net.mode !== 'client') for (const info of chunkInfo.values()) {
+    if (!info.want || !info.wz) continue;
+    info.wz = info.wz.filter(z => !z.dead);
+    const c = { x: (info.cx + 0.5) * CHUNK, z: (info.cz + 0.5) * CHUNK };
+    if (info.wz.length < info.want && farFrom(c, ZOMBIE_RESPAWN_DIST)) spawnWanderers(info, info.want - info.wz.length);
+  }
   for (const L of locations()) {
     const isPOI = L.type !== undefined;
     const ours = !isPOI && (L.claimed || L.cleared);   // the camp and outposts stay clear
@@ -2375,8 +2451,8 @@ function placePlayer(pt) {
 
 // ================================================================ tasks (no rounds: every finished task raises the threat)
 let task = null;
-const SEQ = ['meet', 'claim', 'supply', 'defend', 'radio'];
-const LOOP = ['clear', 'supply', 'defend'];
+const SEQ = ['meet', 'claim', 'supply', 'defend', 'hunt', 'radio'];
+const LOOP = ['clear', 'supply', 'hunt', 'defend'];
 function makeFlare(x, z) {
   const y = groundHeight(x, z);
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.35, 6), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
@@ -2403,8 +2479,9 @@ function claimCamp(s, at = null) {
   const glow = new THREE.Sprite(glowMat(0x60ff80)); glow.scale.setScalar(1.6); glow.position.y = 0.8; g.add(glow);
   g.position.set(p.x, s.h, p.z); meshify(g); scene.add(g);
   addCollider(p.x, p.z, 1.4, 1.4, s.h, s.h + 0.6);
-  const station = { cd: {}, x: p.x, z: p.z };   // cooldown per player
+  const station = { cd: {}, x: p.x, z: p.z, g };   // cooldown per player
   game.campStation = station;
+  Object.assign(siege, { hp: 100, grace: 60, waveT: 8, warnT: 0, alerts: {} });
   if (net.mode === 'client') return;   // the host runs the station
   interactables.push({ id: nextEntityId++, kind: 'station', x: p.x, y: s.h, z: p.z, r: 2.6, hold: 0.6,
     label: u => (station.cd[u.id] || 0) > 0 ? `Skrzynia z amunicją (za ${Math.ceil(station.cd[u.id])} s)` : 'Uzupełnij amunicję',
@@ -2420,6 +2497,65 @@ function makeCrate(x, y, z) {
   return g;
 }
 const carried = () => players.reduce((n, p) => n + (p.carry || 0), 0);
+
+// ---- camp siege (co-op only): the horde keeps pressing on the camp, so part of the team has to stay and hold it.
+// Every threat level makes it harder: more defenders needed, faster losses, bigger waves.
+const siege = { on: false, hp: 100, need: 0, def: 0, grace: 0, waveT: 8, warnT: 0, tag: {}, alerts: {} };
+const siegeNeed = () => Math.max(1, Math.min(players.length - 1, 1 + Math.floor(game.threat / 2)));
+const inCampArea = (p, camp) => p.alive && Math.hypot(p.pos.x - camp.x, p.pos.z - camp.z) < camp.r + 10;
+function announce(big, sub) {   // banner for everyone
+  banner(big, sub);
+  players.forEach(p => { if (!p.local) sendToPlayer(p.id, { t: 'reward', big, sub }); });
+}
+function updateSiege(dt) {
+  const camp = game.camp;
+  siege.on = !!camp && players.length > 1;
+  if (!siege.on || net.mode === 'client') return;
+  if (siege.grace > 0) { siege.grace -= dt; return; }
+  siege.need = siegeNeed();
+  siege.def = players.filter(p => inCampArea(p, camp)).length;
+  const short = Math.max(0, siege.need - siege.def);
+  let loss = short * (0.35 + game.threat * 0.08);   // %/s for every missing defender
+  let inside = 0;
+  for (const z of zombies) if (z.tag === siege.tag && !z.dead && z.state === 'awake' && Math.hypot(z.x - camp.x, z.z - camp.z) < camp.r * 0.8) inside++;
+  loss += inside * 0.4;   // attackers that broke in
+  siege.hp = loss > 0 ? siege.hp - loss * dt : Math.min(100, siege.hp + 0.4 * dt);
+  // waves for the defenders to fight (only spawned when someone is there to see them)
+  if (siege.def > 0 && (siege.waveT -= dt) <= 0) {
+    siege.waveT = Math.max(7, 22 - game.threat * 1.5);
+    let alive = 0;
+    for (const z of zombies) if (z.tag === siege.tag && !z.dead) alive++;
+    const n = Math.min(siege.need + Math.floor(Math.random() * (1 + game.threat / 2)), 6 + siege.need * 4 - alive);
+    for (let i = 0; i < n; i++) spawnHunter(camp.x, camp.z, 55, 85, { tag: siege.tag });
+  }
+  if (short > 0 && (siege.warnT -= dt) <= 0) {
+    siege.warnT = 20;
+    players.forEach(p => reward(p, { msg: `Obóz bez obrony! Potrzeba obrońców: ${siege.need} (jest ${siege.def})` }));
+  }
+  for (const lvl of [50, 25]) {
+    if (siege.hp < lvl && !siege.alerts[lvl]) { siege.alerts[lvl] = true; announce('OBÓZ W NIEBEZPIECZEŃSTWIE', `Wytrzymałość ${lvl}% — wracajcie bronić ${camp.name}!`); sfx.alarm(); }
+    if (siege.hp > lvl + 15) siege.alerts[lvl] = false;
+  }
+  if (siege.hp <= 0) {
+    announce('OBÓZ UPADŁ', `Horda zajęła ${camp.name}. Zajmijcie nowy obóz.`); sfx.alarm();
+    loseCamp();
+    populateSettlement(camp, 6 + game.threat, game.threat);
+    if (task && !task.finished && task.cancel) task.cancel();
+    task = TASKS.claim(); task.type = 'claim'; game.nextTaskT = 0;
+    if (net.mode === 'host') { sendWorldAll(); broadcast(taskState()); }
+  }
+}
+function loseCamp() {
+  const s = game.camp;
+  if (!s) return;
+  s.claimed = s.cleared = false;
+  if (s.fire) s.fire.on = false;
+  const st = game.campStation;
+  if (st && st.g) scene.remove(st.g);
+  const i = interactables.findIndex(it => it.kind === 'station');
+  if (i >= 0) interactables.splice(i, 1);
+  game.camp = null; game.campStation = null; siege.on = false;
+}
 const TASKS = {
   meet() {
     const alive = alivePlayers();
@@ -2463,9 +2599,14 @@ const TASKS = {
   },
   supply() {
     const camp = game.camp;
-    const others = settlements.filter(s => s !== camp && !s.claimed).sort((a, b) => dist2D(a, camp) - dist2D(b, camp));
-    const pool = others.filter(s => dist2D(s, camp) > 450);
-    const target = pool[Math.min(pool.length - 1, Math.floor(Math.random() * 3))] || others[0];
+    // a short trip: a village or forest location up to 500 m from the camp, otherwise a supply drop 250-450 m away
+    const near = locations().filter(s => s !== camp && !s.claimed && dist2D(s, camp) > 150 && dist2D(s, camp) < 500);
+    let target;
+    if (near.length && Math.random() < 0.6) target = near[Math.floor(Math.random() * near.length)];
+    else {
+      const q = randomSpawnPoint(camp, 250, 450, 60);
+      target = { x: q.x, z: q.z, h: groundHeight(q.x, q.z), r: 12, name: 'Zrzut zapasów', placed: [{ x: q.x, z: q.z, r: 1 }] };
+    }
     populateSettlement(target, 3 + game.threat * 2, game.threat);
     const crates = [];
     for (let i = 0; i < 3; i++) {
@@ -2483,7 +2624,7 @@ const TASKS = {
     let stage = 'collect';
     return {
       title: 'Wyprawa po zapasy',
-      desc: () => stage === 'collect' ? `Zdobądź 3 skrzynie z zapasami w osadzie ${target.name}.` : `Zanieś zapasy do obozu (${camp.name}).`,
+      desc: () => stage === 'collect' ? `Zdobądź 3 skrzynie z zapasami (${target.name}, ${Math.round(dist2D(target, camp))} m od obozu).` : `Zanieś zapasy do obozu (${camp.name}).`,
       progress: () => stage === 'collect' ? `Skrzynie: ${crates.filter(c => c.taken).length}/3` : `Niesione skrzynie: ${carried()}`,
       markers() {
         if (stage === 'return') return [{ x: camp.x, z: camp.z, color: '#60ff80', beam: 0x60ff80, label: 'Obóz' }];
@@ -2496,6 +2637,10 @@ const TASKS = {
         // done when everyone carrying supplies is in the camp
         const carriers = players.filter(p => (p.carry || 0) > 0);
         return stage === 'return' && carriers.length > 0 && carriers.every(p => p.alive && Math.hypot(p.pos.x - camp.x, p.pos.z - camp.z) < camp.r);
+      },
+      cancel() {   // the camp fell: the trip is off
+        crates.forEach(c => { c.taken = true; scene.remove(c.g); });
+        players.forEach(p => { if (p.carry > 0) reward(p, { carry: -p.carry }); });
       },
       onDeath(u) {   // what the dead player carried falls back where it was found
         if (!(u.carry > 0)) return;
@@ -2514,7 +2659,7 @@ const TASKS = {
   defend() {
     const camp = game.camp;
     let stage = 'goto', t = 0, spawned = 0, spawnT = 0;
-    const total = 10 + game.threat * 4, dur = 70 + game.threat * 8;
+    const total = Math.round((10 + game.threat * 4) * (1 + 0.3 * (players.length - 1))), dur = 70 + game.threat * 8;
     const tag = {};
     const hordeLeft = () => zombies.reduce((n, z) => n + (!z.dead && z.tag === tag ? 1 : 0), 0);
     const inCamp = () => alivePlayers().some(p => Math.hypot(p.pos.x - camp.x, p.pos.z - camp.z) < camp.r);
@@ -2555,6 +2700,40 @@ const TASKS = {
         return t <= 0;
       },
       done: () => 'Sygnał nadany — ktoś odpowiedział...',
+    };
+  },
+  hunt() {
+    // a big mutant roams near the camp; its tracks on the compass are only approximate until you are close
+    const alive = alivePlayers();
+    const base = game.camp || { x: alive.reduce((a, p) => a + p.pos.x, 0) / alive.length, z: alive.reduce((a, p) => a + p.pos.z, 0) / alive.length };
+    const pt = randomSpawnPoint(base, 250, 450, 60);
+    const maxHp = Math.round((1200 + game.threat * 250) * (1 + 0.35 * (players.length - 1)));
+    const zb = createZombie(pt.x, pt.z, { patrol: true, pr: 70, stats: { type: 'mutant', speed: 2.4 + game.threat * 0.1, hp: maxHp, dmg: 40 + game.threat * 3, scale: 2.4 } });
+    let tx = pt.x, tz = pt.z, trackT = 0, roarT = 6;
+    const close = () => alivePlayers().some(p => Math.hypot(p.pos.x - zb.x, p.pos.z - zb.z) < 90);
+    return {
+      title: 'Polowanie na mutanta',
+      desc: () => 'W okolicy grasuje zmutowany olbrzym. Wytrop go i zabij — ślady na kompasie są przybliżone, dopóki nie podejdziesz blisko. Jego ryk ściąga inne zombie.',
+      progress: () => `Mutant: ${Math.ceil(Math.max(0, zb.hp) / maxHp * 100)}% zdrowia`,
+      markers: () => close() ? [{ x: zb.x, z: zb.z, color: '#c040ff', beam: 0xc040ff, label: 'Mutant' }]
+        : [{ x: tx, z: tz, color: '#c040ff', beam: 0xc040ff, label: 'Ślady mutanta' }],
+      update(dt) {
+        if ((trackT -= dt) <= 0) { trackT = 20; const a = Math.random() * Math.PI * 2, r = Math.random() * 60; tx = zb.x + Math.cos(a) * r; tz = zb.z + Math.sin(a) * r; }
+        if (zb.state === 'awake' && !zb.dead && (roarT -= dt) <= 0) {
+          roarT = Math.max(6, 14 - game.threat);
+          const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+          if (d < 90) sfx.groan(Math.max(0.3, 1 - d / 90), 0);
+          makeNoise(zb.x, zb.z, 60);
+          for (let i = 0, n = 1 + Math.floor(game.threat / 3); i < n; i++) spawnHunter(zb.x, zb.z, 12, 28, { stats: zombieStats(game.threat, Math.random, 'runner') });
+        }
+        return zb.dead;
+      },
+      done() {
+        spawnPickup(zb.x, zb.z, 'weapon', 3 + Math.floor(Math.random() * 3));
+        spawnPickup(zb.x + 1.5, zb.z, 'ammo'); spawnPickup(zb.x - 1.5, zb.z, 'health');
+        players.forEach(p => reward(p, { ammo: 1 }));
+        return 'Mutant zabity';
+      },
     };
   },
   clear() {
@@ -2634,6 +2813,7 @@ function updateHUD(dt) {
     $('taskdesc').textContent = task && !task.finished ? task.desc() : 'Czekaj na kolejne zadanie...';
     $('taskprog').textContent = task && !task.finished ? task.progress() : '';
     $('stats').textContent = `Zagrożenie: ${game.threat} · zabite: ${player.kills} · zgony: ${game.deaths}` + (game.camp ? ` · obóz: ${game.camp.name}` : '')
+      + (siege.on && game.camp && (net.mode === 'client' || siege.grace <= 0) ? `\nOBÓZ ${Math.max(0, Math.round(siege.hp))}% · obrońcy ${siege.def}/${siege.need}${siege.def < siege.need ? ' — ZA MAŁO!' : ''}` : '')
       + (net.mode !== 'solo' ? `
 CO-OP ${net.code ? 'kod: ' + net.code : '(łączenie...)'} · graczy: ${players.length}/${MAX_PLAYERS}`
         + (net.mode === 'host' ? (net.public ? ' · w lobby' : ' · prywatna') : '')
@@ -2709,8 +2889,8 @@ function drawRadar() {
   for (const zb of zombies) {
     if (zb.dead || zb.state === 'idle' || !zb.g) continue;
     const [x, y] = to(zb.x, zb.z);
-    radar.fillStyle = zb.type === 'brute' ? '#ff8a00' : zb.type === 'runner' ? '#ffd21a' : '#ff3020';
-    radar.beginPath(); radar.arc(x, y, zb.type === 'brute' ? 4 : 2.5, 0, 7); radar.fill();
+    radar.fillStyle = zb.type === 'mutant' ? '#c040ff' : zb.type === 'brute' ? '#ff8a00' : zb.type === 'runner' ? '#ffd21a' : '#ff3020';
+    radar.beginPath(); radar.arc(x, y, zb.type === 'mutant' ? 6 : zb.type === 'brute' ? 4 : 2.5, 0, 7); radar.fill();
   }
   for (const m of taskMarkers()) {
     let [x, y] = to(m.x, m.z);
@@ -2857,8 +3037,8 @@ function showOverlay(kind) {
         <tr><td>ESC</td><td>pauza</td></tr>
       </table>
       <p style="color:#999;font-size:13px;margin:-10px 0 22px;line-height:1.5">Zombie patrolują osady i lasy, ale nie reagują, dopóki nie podejdziesz bardzo blisko, nie staniesz im przed oczami albo nie poświecisz latarką. Zaczynasz z kijem baseballowym i pistoletem z dwoma zapasowymi magazynkami. Amunicję i resztę broni znajdziesz w osadach i lasach, a noktowizor, który pozwala widzieć bez świecenia, w bazach wojskowych.
-      Strzały budzą wszystko w promieniu kilkudziesięciu metrów. W lasach kryją się leśniczówki, obozy, blokady i cmentarze z zombie i łupem.<br>
-      Każde wykonane zadanie podnosi poziom zagrożenia.<br>
+      Strzały budzą wszystko w promieniu kilkudziesięciu metrów, a długa strzelanina ściąga hordę z lasu — tłumik i kij jej nie wywołują. W lasach kryją się leśniczówki, obozy, blokady, cmentarze i opuszczone posterunki z zombie i łupem.<br>
+      Każde wykonane zadanie podnosi poziom zagrożenia. W co-op (do 8 graczy) horda bez przerwy naciera na obóz — część drużyny musi go pilnować, a z każdym poziomem zagrożenia potrzeba więcej obrońców.<br>
       Po śmierci odradzasz się w losowym miejscu (a gdy masz obóz, w jego okolicy). Broń zostaje, połowa amunicji przepada.</p>
 `;
     renderLobby();
@@ -3043,6 +3223,7 @@ function applyReward(r) {
   if (r.hp) player.hp = Math.min(100, player.hp + r.hp);
   if (r.carry) player.carry = Math.max(0, (player.carry || 0) + r.carry);
   if (r.msg) notice(r.msg);
+  if (r.big) { banner(r.big, r.sub || ''); sfx.alarm(); }
   if (r.snd) sfx.pickup();
 }
 function reward(p, r) {
@@ -3064,6 +3245,7 @@ function worldState(p) {
     camp: game.camp ? [settlements.indexOf(game.camp), r2(game.campStation.x), r2(game.campStation.z)] : null,
     sc: settlements.map((s, i) => s.cleared ? i : -1).filter(i => i >= 0),
     pc: pois.map((q, i) => q.cleared ? i : -1).filter(i => i >= 0),
+    sg: siege.on && siege.grace <= 0 ? [Math.round(siege.hp), siege.need, siege.def] : null,
     it: interactables.filter(it => it.active()).map(it => [it.id, it.kind, r2(it.x), r2(it.y), r2(it.z), it.r, it.hold, it.label(p)]) };
 }
 function sendWorldAll() {
@@ -3071,7 +3253,9 @@ function sendWorldAll() {
 }
 const netItems = new Map();   // client: id -> synced interactable
 function applyWorld(d) {
+  if (game.camp && (!d.camp || settlements[d.camp[0]] !== game.camp)) loseCamp();
   if (d.camp && settlements[d.camp[0]] && game.camp !== settlements[d.camp[0]]) claimCamp(settlements[d.camp[0]], { x: d.camp[1], z: d.camp[2] });
+  siege.on = !!d.sg; if (d.sg) [siege.hp, siege.need, siege.def] = d.sg;
   for (const i of d.sc || []) if (settlements[i]) { settlements[i].cleared = true; settlements[i].fire.on = true; }
   const pc = new Set(d.pc || []);
   pois.forEach((q, i) => q.cleared = pc.has(i));
@@ -3541,6 +3725,8 @@ function simulate(dt) {
     updateZombies(dt);
     updateDirector(dt);
     updateTask(dt);
+    updateSiege(dt);
+    updateGunHeat(dt);
     updateGrenades(dt);
     groanCooldown -= dt;
   } else if (state === 'dead') {
@@ -3594,7 +3780,7 @@ if (DEBUG) window.__game = {
   fire, equip, pickWeapon, groundHeight, setNV, setSupp, nextTask, claimCamp, wakeZombie, makeNoise, setFlash,
   tp(x, z) { placePlayer({ x, z }); }, net, startHost,
   join(code) { $('mpcode').value = code; startJoin(); },
-  play() { state = 'playing'; overlay.classList.add('hidden'); }, interactables,
+  play() { state = 'playing'; overlay.classList.add('hidden'); }, interactables, siege,
   setTask(type) { if (task && task.cancel) task.cancel(); task = TASKS[type](); task.type = type; },
 };
 </script>
