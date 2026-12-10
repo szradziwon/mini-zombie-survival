@@ -50,6 +50,19 @@
   #tasktitle { font-size: 19px; font-weight: 700; color: #ffcc66; margin-top: 3px; }
   #taskdesc { font-size: 13px; color: #ccc; margin-top: 4px; line-height: 1.45; }
   #taskprog { font: 700 14px Consolas, monospace; color: #ff8a5c; margin-top: 6px; min-height: 16px; }
+  #taskev { font: 700 13px Consolas, monospace; color: #d070ff; margin-top: 6px; }
+  #taskev:empty { display: none; }
+  #build { left: 50%; bottom: 20px; transform: translateX(-50%); text-align: center; display: none; min-width: 420px; }
+  #buildlist { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
+  #buildlist div { font-size: 12px; padding: 4px 9px; border-radius: 3px; background: rgba(255,255,255,.06); color: #bbb; }
+  #buildlist div b { color: #ffcc66; margin-right: 3px; }
+  #buildlist div small { color: #888; margin-left: 3px; }
+  #buildlist div.cur { background: #ffcc66; color: #000; font-weight: 700; }
+  #buildlist div.cur b, #buildlist div.cur small { color: #000; }
+  #buildlist div.poor { opacity: .5; }
+  #buildinfo { font-size: 12px; color: #9fd0ff; margin-top: 6px; min-height: 15px; }
+  #buildinfo.bad { color: #ff7a5c; }
+  #buildkeys { font-size: 11px; color: #888; margin-top: 3px; letter-spacing: .04em; }
   #stats { white-space: pre-line; font-size: 12px; color: #999; margin-top: 8px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 6px; }
   #radar { position: absolute; right: 20px; top: 20px; width: 170px; height: 170px; border-radius: 50%; }
   #compass { position: absolute; left: 50%; top: 14px; width: 600px; height: 44px; transform: translateX(-50%); }
@@ -74,6 +87,8 @@
   #nvlabel { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); font: 700 12px Consolas, monospace; color: #7dff8a; letter-spacing: .3em; opacity: .7; }
   #supp { font-size: 12px; margin-top: 3px; color: #9fd0ff; letter-spacing: .05em; }
   #supp.off { color: #777; }
+  #med { font-size: 12px; margin-top: 3px; color: #7fe08a; letter-spacing: .05em; }
+  #med.off { color: #777; }
   #damage { position: fixed; inset: 0; pointer-events: none; opacity: 0;
     background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(170,0,0,.85) 100%); }
 
@@ -130,6 +145,7 @@
     <div id="tasktitle"></div>
     <div id="taskdesc"></div>
     <div id="taskprog"></div>
+    <div id="taskev"></div>
     <div id="stats"></div>
   </div>
   <canvas id="compass" width="600" height="44"></canvas>
@@ -140,6 +156,7 @@
     <div id="hptext">100</div>
     <div id="flash">LATARKA: WŁ. [F]</div>
     <div id="supp" class="off">TŁUMIK [X]: zdjęty</div>
+    <div id="med">APTECZKI [C]: 1/3</div>
   </div>
   <div id="weapons" class="panel"></div>
   <div id="ammo" class="panel">
@@ -147,6 +164,12 @@
     <div id="wname"></div>
     <div id="ammotext">12 <small>/ ∞</small></div>
     <div id="reloadhint"></div>
+  </div>
+  <div id="build" class="panel">
+    <div class="label">TRYB BUDOWY · <span id="buildmat"></span></div>
+    <div id="buildlist"></div>
+    <div id="buildinfo"></div>
+    <div id="buildkeys">1–5 / KÓŁKO wybór · LPM postaw · R obróć · B wyjdź</div>
   </div>
   <div id="prompt"></div>
   <div id="holdbar"><div id="holdfill"></div></div>
@@ -494,8 +517,10 @@ function nearColliders(x, z, r, out) {
   return out;
 }
 const _near = [];
-function collide(p, r) {
+// feet: the mover's height; things lower than feet + 0.35 m are stepped over (zombies don't pass it)
+function collide(p, r, feet = -Infinity) {
   for (const c of nearColliders(p.x, p.z, r, _near)) {
+    if (c.maxY < feet + 0.35) continue;
     const cx = Math.max(c.minX, Math.min(p.x, c.maxX));
     const cz = Math.max(c.minZ, Math.min(p.z, c.maxZ));
     const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
@@ -552,7 +577,7 @@ function raycastWorld(o, d, maxD) {
   let tCell = 0;
   for (let n = 0; n < 200 && tCell <= best; n++) {
     const cell = grid.get(cellKey(ix, iz));
-    if (cell) for (const c of cell) { const t = rayBox(o, d, c, best); if (t >= 0 && t < best) { best = t; kind = 'solid'; } }
+    if (cell) for (const c of cell) { if (c.thin) continue; const t = rayBox(o, d, c, best); if (t >= 0 && t < best) { best = t; kind = 'solid'; } }
     if (tX < tZ) { tCell = tX; tX += dX; ix += sx; } else { tCell = tZ; tZ += dZ; iz += sz; }
     if (!isFinite(tCell)) break;
   }
@@ -1390,7 +1415,7 @@ function nearestPlayer(x, z) {
   }
   return best ? { p: best, d: bd } : null;
 }
-const game = { supplies: 0, threat: 0, taskN: 0, completed: 0, camp: null, deaths: 0, time: 0, nextTaskT: -1 };
+const game = { supplies: 0, rations: 0, threat: 0, taskN: 0, completed: 0, camp: null, deaths: 0, time: 0, nextTaskT: -1 };
 
 // ================================================================ zombies
 // Every zombie in the world lives in zombies[] as data; meshes exist only near players.
@@ -1407,22 +1432,31 @@ const EYE_TYPES = {
   runner: { color: 0xffd21a },
   brute:  { color: 0xff6a00 },
   mutant: { color: 0xc040ff },
+  bandit: { color: 0x000000 },   // people: no glowing eyes (black on additive glow = invisible)
 };
 for (const t of Object.values(EYE_TYPES)) {
   t.mesh = new THREE.MeshBasicMaterial({ color: t.color, fog: false, toneMapped: false });
   t.glow = glowMat(t.color, false);
   t.dim = glowMat(t.color, false, 0.28);
 }
+const BG = {   // bandit gear
+  mask: new THREE.BoxGeometry(0.4, 0.3, 0.4), cap: new THREE.BoxGeometry(0.42, 0.08, 0.46),
+  vest: new THREE.BoxGeometry(0.64, 0.5, 0.36), gun: new THREE.BoxGeometry(0.07, 0.8, 0.12),
+  // head torch: a faint cone of light in the air, apex at the lamp, pointing along the head's +z
+  beam: new THREE.ConeGeometry(1.5, 10, 16, 1, true).translate(0, -5, 0).rotateX(-Math.PI / 2),
+  beamMat: new THREE.MeshBasicMaterial({ color: 0xfff1d6, transparent: true, opacity: 0.022, blending: THREE.AdditiveBlending, depthWrite: false }),
+};
 const SKINS = [0x6d8a5a, 0x7a9a6a, 0x5f7a4f, 0x8a9a70, 0x7f8f6a];
 const CLOTHES = [0x3b4a5a, 0x5a3b3b, 0x4a4a3a, 0x2f3a2f, 0x5c5248, 0x3a3046];
 const MAT_R = 135, DEMAT_R = 170, LOSE_R = 125;
 
 const zombies = [];
 const zombieById = new Map();
-const ZTYPE = ['normal', 'runner', 'brute', 'mutant'];
+const ZTYPE = ['normal', 'runner', 'brute', 'mutant', 'bandit'];
 let hitMeshes = [], hitDirty = true;
 
 function zombieStats(threat, rng = Math.random, force = null) {
+  if (force === 'bandit') return { type: 'bandit', speed: 3.1 + rng() * 0.5, hp: 110 + threat * 10, dmg: 7 + threat, scale: 0.97 + rng() * 0.08 };
   const brute = force === 'brute' || (!force && threat >= 2 && rng() < Math.min(0.12, 0.03 * (threat - 1)));
   const runner = !brute && (force === 'runner' || (!force && rng() < Math.min(0.35, 0.05 + threat * 0.05)));
   let speed = Math.min(1.8 + threat * 0.12, 3.4) + rng() * 0.5;
@@ -1449,8 +1483,9 @@ function createZombie(x, z, opts = {}) {
 function buildZombieMesh(zb) {
   const g = new THREE.Group();
   g.rotation.order = 'YXZ';
-  const skin = new THREE.MeshStandardMaterial({ color: zb.type === 'mutant' ? 0x7a5a86 : zb.type === 'brute' ? 0x6a7a55 : SKINS[Math.floor(Math.random() * SKINS.length)], roughness: 0.9 });
-  const cloth = new THREE.MeshStandardMaterial({ color: CLOTHES[Math.floor(Math.random() * CLOTHES.length)], roughness: 1 });
+  const human = zb.type === 'bandit', pick = a => a[Math.floor(Math.random() * a.length)];
+  const skin = new THREE.MeshStandardMaterial({ color: zb.type === 'mutant' ? 0x7a5a86 : zb.type === 'brute' ? 0x6a7a55 : human ? pick(BANDIT_SKINS) : pick(SKINS), roughness: 0.9 });
+  const cloth = new THREE.MeshStandardMaterial({ color: human ? pick(BANDIT_CLOTHES) : pick(CLOTHES), roughness: 1 });
   const pants = new THREE.MeshStandardMaterial({ color: 0x23262e, roughness: 1 });
   zb.mats = [skin, cloth, pants]; zb.hitMeshes = []; zb.eyes = [];
   const mesh = (geo, mat, part, parent = g) => {
@@ -1470,7 +1505,17 @@ function buildZombieMesh(zb) {
   }
   zb.armL = new THREE.Group(); zb.armL.position.set(-0.39, 1.47, 0);
   zb.armR = new THREE.Group(); zb.armR.position.set(0.39, 1.47, 0);
-  mesh(ZG.arm, skin, 'body', zb.armL); mesh(ZG.arm, skin, 'body', zb.armR);
+  mesh(ZG.arm, human ? cloth : skin, 'body', zb.armL); mesh(ZG.arm, human ? cloth : skin, 'body', zb.armR);
+  if (human) {   // a bandit: balaclava or cap, a vest and a rifle in the right hand
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.9 });
+    zb.mats.push(dark);
+    const hat = new THREE.Mesh(Math.random() < 0.5 ? BG.mask : BG.cap, dark); hat.position.y = Math.random() < 0.5 ? 0.04 : 0.2; zb.head.add(hat);
+    const vest = new THREE.Mesh(BG.vest, dark); vest.position.y = 1.18; g.add(vest);
+    const gun = new THREE.Mesh(BG.gun, MAT.black); gun.position.set(0.02, -0.62, 0.12); zb.armR.add(gun);
+    const lens = new THREE.Sprite(glowMat(0xfff1d6)); lens.scale.setScalar(0.4); lens.position.set(0.12, 0.06, 0.24); zb.head.add(lens);
+    const beam = new THREE.Mesh(BG.beam, BG.beamMat); beam.position.copy(lens.position); zb.head.add(beam);
+    zb.torch = { lens, beam };
+  }
   g.add(zb.legL, zb.legR, zb.armL, zb.armR);
   g.scale.setScalar(zb.scale);
   g.position.set(zb.x, groundHeight(zb.x, zb.z), zb.z);
@@ -1562,6 +1607,12 @@ function killZombie(zb, head, by = player.id) {
   const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
   sfx.death(Math.max(0.2, 1 - d / 30));
   zb.mats.forEach(m => m.emissive.setHex(0));
+  if (zb.type === 'bandit') {   // bandits always carry ammo, sometimes a medkit or their gun
+    spawnPickup(zb.x, zb.z, 'ammo');
+    if (Math.random() < 0.3) spawnPickup(zb.x + 0.8, zb.z, 'health');
+    if (Math.random() < 0.12) spawnPickup(zb.x - 0.8, zb.z, 'weapon', 2 + Math.floor(Math.random() * 3));
+    return;
+  }
   const chance = zb.type === 'brute' ? 1 : 0.2;
   if (Math.random() < chance) {
     const type = Math.random() < (player.hp < 50 ? 0.6 : 0.3) ? 'health' : 'ammo';
@@ -1597,6 +1648,15 @@ function spawnWanderers(info, n = null) {
     if (!isLand(x, z) || nearSpecial(x, z, 25) || Math.abs(x) > EDGE || Math.abs(z) > EDGE) continue;
     if (players.some(p => Math.hypot(p.pos.x - x, p.pos.z - z) < 70)) continue;
     info.wz.push(createZombie(x, z, { patrol: true, pr: WANDER_R[0] + rng() * (WANDER_R[1] - WANDER_R[0]) })); n--;
+  }
+  if (info.bandits === undefined) {   // sometimes a group of bandits passes through
+    info.bandits = rng() < BANDIT_CHANCE + game.threat * 0.012;
+    for (let k = 0; k < 12 && info.bandits; k++) {
+      const x = bx + rng() * CHUNK, z = bz + rng() * CHUNK;
+      if (!isLand(x, z) || nearSpecial(x, z, 25) || Math.abs(x) > EDGE - 20 || Math.abs(z) > EDGE - 20) continue;
+      if (players.some(p => Math.hypot(p.pos.x - x, p.pos.z - z) < 90)) continue;
+      spawnBandits(x, z, 1 + Math.floor(rng() * 4)); break;
+    }
   }
 }
 function populateSettlement(s, count, threat) {
@@ -1647,6 +1707,15 @@ function senseCheck() {
     if (!zb.g || zb.dead || zb.state !== 'idle') continue;
     const fx = Math.sin(zb.g.rotation.y), fz = Math.cos(zb.g.rotation.y);
     const zy = zb.g.position.y + 1.6 * zb.scale;
+    if (zb.type === 'bandit') {   // people look around: they spot you further away, a flashlight even further
+      for (const p of players) {
+        if (!zombieCanSee(p)) continue;
+        const dx = p.pos.x - zb.x, dz = p.pos.z - zb.z, d = Math.hypot(dx, dz) || 0.01;
+        if (d < 12 || (p.sprinting && d < 20)) { wakeZombie(zb, 0.3); break; }
+        if (d < (p.flash ? 70 : 40) + T && (dx * fx + dz * fz) / d > -0.2 && lineOfSight(zb.x, zy, zb.z, p.pos.x, p.pos.y + 1.2, p.pos.z)) { wakeZombie(zb, 0.4 + Math.random() * 0.4); break; }
+      }
+      continue;
+    }
     for (const p of players) {
       if (!zombieCanSee(p)) continue;
       const dx = p.pos.x - zb.x, dz = p.pos.z - zb.z, d = Math.hypot(dx, dz) || 0.01;
@@ -1701,13 +1770,15 @@ function updateZombies(dt) {
       zb.state = 'awake';
       zb.eyes.forEach(e => e.material = EYE_TYPES[zb.type].glow);
       const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
-      if (d < 40 && groanCooldown <= 0) { sfx.groan(0.4 * (1 - d / 40), 0); groanCooldown = 0.3; }
+      if (d < 40 && groanCooldown <= 0 && zb.type !== 'bandit') { sfx.groan(0.4 * (1 - d / 40), 0); groanCooldown = 0.3; }
+      if (zb.grp) for (const o of zb.grp.m) wakeZombie(o, 0.2 + Math.random() * 0.6, false);
       if (zb.chain) for (const o of zombies) if (o !== zb && o.state === 'idle' && !o.dead && Math.hypot(o.x - zb.x, o.z - zb.z) < 10) wakeZombie(o, 0.4 + Math.random() * 0.8);
     }
 
     const np = zb.state === 'awake' ? nearestPlayer(zb.x, zb.z) : null;
     let sp = 0, dist = Infinity, dx = 0, dz = 0;
-    if (np) {
+    if (np && zb.type === 'bandit') sp = banditStep(zb, g, np, dt);
+    else if (np) {
       const px = np.p.pos.x, pz = np.p.pos.z;
       dx = px - g.position.x; dz = pz - g.position.z;
       dist = Math.hypot(dx, dz) || 0.001;
@@ -1736,7 +1807,18 @@ function updateZombies(dt) {
       const nd = Math.hypot(dx, dz), minD = 0.75 * zb.scale;
       if (nd < minD && nd > 1e-4) { g.position.x = px - dx / nd * minD; g.position.z = pz - dz / nd * minD; }
       const moved = Math.hypot(g.position.x - ox, g.position.z - oz);
-      if (sp > 0 && moved < sp * dt * 0.3 && !zb.side) { zb.side = Math.random() < 0.5 ? -1 : 1; zb.sideT = 0.7 + Math.random() * 0.8; }
+      // blocked by a fortification: most zombies smash through it (brutes and mutants always), the rest look for a way around
+      const wall = sp > 0 && moved < sp * dt * 0.5 && forts.length ? fortNear(g.position.x, g.position.z, 0.45 * zb.scale + 0.35, q => PIECES[q.k].block) : null;
+      if (zb.basher === undefined) zb.basher = zb.type === 'brute' || zb.type === 'mutant' || (zb.type !== 'bandit' && Math.random() < 0.7);
+      if (wall && zb.basher) {
+        zb.side = 0;
+        if ((zb.bashCd = (zb.bashCd ?? 0.5) - dt) <= 0) {
+          zb.bashCd = 1.1; zb.lunge = 0.3;
+          damagePiece(wall, zb.dmg * (zb.type === 'brute' ? 2.5 : zb.type === 'mutant' ? 5 : 1));
+          const dd = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+          if (dd < 25) sfx.hit();
+        }
+      } else if (sp > 0 && moved < sp * dt * 0.3 && !zb.side) { zb.side = Math.random() < 0.5 ? -1 : 1; zb.sideT = 0.7 + Math.random() * 0.8; }
 
       const target = sp > 0 ? Math.atan2(mx, mz) : Math.atan2(dx, dz);
       let diff = target - g.rotation.y;
@@ -1744,11 +1826,11 @@ function updateZombies(dt) {
       g.rotation.y += diff * Math.min(1, dt * 8);
 
       zb.atkCd -= dt;
-      if (dist < reach + 0.35 && np.p.alive) {
+      if (dist < reach + 0.35 && np.p.alive && np.p.pos.y - g.position.y < 2.2) {   // can't reach anyone up on a watchtower
         if (zb.atkCd <= 0) { if (np.p.local) hurtPlayer(zb.dmg); else sendToPlayer(np.p.id, { t: 'hurt', d: zb.dmg }); zb.atkCd = 1.0; zb.lunge = 0.3; }
       } else zb.atkCd = Math.max(zb.atkCd, 0.35);
       zb.x = g.position.x; zb.z = g.position.z;
-    } else if (zb.state === 'idle' && zb.patrol) sp = patrolStep(zb, g, dt);
+    } else if (zb.state === 'idle' && zb.patrol) { if (zb.grp) groupFollow(zb); sp = patrolStep(zb, g, dt); }
     zb.slow -= dt;
 
     animateZombie(zb, g, sp, dt, rcx, rsx);
@@ -1770,6 +1852,7 @@ function animateZombie(zb, g, sp, dt, rcx, rsx) {
   g.rotation.z = Math.sin(zb.walk * 0.6) * 0.04 * (1 - zb.arms);
   g.position.y = groundHeight(g.position.x, g.position.z) + Math.abs(Math.sin(zb.walk)) * 0.04 * ls;
 
+  if (zb.type === 'bandit') { zb.head.rotation.x = 0; g.rotation.z = 0; return; }
   const pd = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
   const eyeS = zb.state === 'awake' ? Math.max(0.32, pd * 0.014) * (zb.type === 'brute' || zb.type === 'mutant' ? 1.3 : 1) / zb.scale : 0.22;
   for (const e of zb.eyes) e.scale.set(eyeS, eyeS, 1);
@@ -1860,6 +1943,123 @@ function applyZombies(L) {
   }
 }
 
+// ---- bandits: armed people roaming the woods in groups of 1-4. They are entries of zombies[] (type 'bandit'), so hits,
+// syncing and the radar work the same, but they keep their distance and shoot. Their shots wake zombies around them.
+const BANDIT_CHANCE = 0.05, BANDIT_SKINS = [0xc89a7a, 0xb08060, 0x8a6048, 0xd8b090], BANDIT_CLOTHES = [0x3a4228, 0x2a2a2a, 0x4a3a28, 0x3a3f48];
+function spawnBandits(x, z, n, opts = {}) {   // host only
+  const grp = { m: [] };
+  for (let i = 0, tries = 0; i < n && tries < n * 10; tries++) {
+    const bx = x + (Math.random() - 0.5) * 8, bz = z + (Math.random() - 0.5) * 8;
+    if (!isLand(bx, bz) || pointInCollider(bx, groundHeight(bx, bz) + 1, bz)) continue;
+    const zb = createZombie(bx, bz, { stats: zombieStats(game.threat, Math.random, 'bandit'), patrol: true, pr: 120 + Math.random() * 80, ...opts });
+    zb.grp = grp; zb.offX = (Math.random() - 0.5) * 6; zb.offZ = (Math.random() - 0.5) * 6; zb.pspeed = 1.1 + Math.random() * 0.2;
+    grp.m.push(zb); i++;
+  }
+  return grp;
+}
+// idle group: the first living member leads the patrol, the rest follow it
+function groupFollow(zb) {
+  const lead = zb.grp.m.find(o => !o.dead);
+  if (!lead || lead === zb) return;
+  zb.pspeed = Math.max(zb.pspeed, (lead.pspeed || 1) * 1.4);
+  if (Math.hypot(lead.x + zb.offX - zb.x, lead.z + zb.offZ - zb.z) > 5) { zb.tx = lead.x + zb.offX; zb.tz = lead.z + zb.offZ; zb.pauseT = 0; zb.stuck = 0; }
+}
+// awake: keep 12-24 m and a clear shot, go where the player was last seen, strafe while shooting
+function banditStep(zb, g, np, dt) {
+  const p = np.p, px = p.pos.x, pz = p.pos.z;
+  const dx = px - g.position.x, dz = pz - g.position.z, dist = Math.hypot(dx, dz) || 0.01;
+  if ((zb.losT = (zb.losT || 0) - dt) <= 0) {
+    zb.losT = 0.3;
+    zb.los = lineOfSight(g.position.x, g.position.y + 1.55, g.position.z, px, p.pos.y + 1.3, pz);
+    if (zb.los) { zb.seenX = px; zb.seenZ = pz; }
+  }
+  let mx = 0, mz = 0, k = 1;
+  if (!zb.los) {
+    const tx = (zb.seenX ?? px) - g.position.x, tz = (zb.seenZ ?? pz) - g.position.z, tl = Math.hypot(tx, tz);
+    if (tl > 2) { mx = tx / tl; mz = tz / tl; } else { mx = dx / dist; mz = dz / dist; }
+  } else if (dist > 24) { mx = dx / dist; mz = dz / dist; }
+  else if (dist < 10) { mx = -dx / dist; mz = -dz / dist; k = 0.7; }
+  else {
+    if ((zb.strafeT = (zb.strafeT || 0) - dt) <= 0) { zb.strafeT = 1.5 + Math.random() * 2.5; zb.strafe = Math.random() < 0.3 ? 0 : Math.random() < 0.5 ? -1 : 1; }
+    mx = -dz / dist * (zb.strafe || 0); mz = dx / dist * (zb.strafe || 0); k = 0.35;
+  }
+  if (zb.side) { mx += -dz / dist * zb.side; mz += dx / dist * zb.side; if ((zb.sideT -= dt) <= 0) zb.side = 0; }
+  for (const o of zb.grp ? zb.grp.m : []) {   // spread out
+    if (o === zb || o.dead || !o.g) continue;
+    const ox = g.position.x - o.g.position.x, oz = g.position.z - o.g.position.z, d = Math.hypot(ox, oz);
+    if (d < 2.5 && d > 1e-3) { mx += ox / d * (2.5 - d) * 0.6; mz += oz / d * (2.5 - d) * 0.6; }
+  }
+  const ml = Math.hypot(mx, mz);
+  const sp = ml > 1e-3 ? zb.speed * k * (zb.slow > 0 ? 0.4 : 1) : 0;
+  if (sp > 0) {
+    const ox = g.position.x, oz = g.position.z;
+    let nx = ox + mx / ml * sp * dt, nz = oz + mz / ml * sp * dt;
+    if (groundHeight(nx, nz) < WATER - 0.9) { nx = ox; nz = oz; }
+    g.position.x = nx; g.position.z = nz;
+    collide(g.position, 0.35);
+    if (Math.hypot(g.position.x - ox, g.position.z - oz) < sp * dt * 0.3 && !zb.side) { zb.side = Math.random() < 0.5 ? -1 : 1; zb.sideT = 0.8 + Math.random(); }
+  }
+  // face the player when shooting, else where it walks
+  const target = zb.los || sp === 0 ? Math.atan2(dx, dz) : Math.atan2(mx, mz);
+  let diff = target - g.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  g.rotation.y += diff * Math.min(1, dt * 7);
+  zb.atkCd -= dt;
+  if (zb.los && dist < 70 && zb.atkCd <= 0 && Math.abs(diff) < 0.4) {
+    zb.burst = (zb.burst || 0) > 0 ? zb.burst - 1 : 1 + Math.floor(Math.random() * 3);
+    zb.atkCd = zb.burst > 0 ? 0.18 : 1.1 + Math.random() * 1.4;
+    banditShoot(zb, g, p, dist);
+  }
+  zb.x = g.position.x; zb.z = g.position.z;
+  return sp;
+}
+function banditShoot(zb, g, p, dist) {
+  const ry = g.rotation.y;
+  const o = V(g.position.x + Math.sin(ry) * 0.6 + Math.cos(ry) * 0.2, g.position.y + 1.42, g.position.z + Math.cos(ry) * 0.6 - Math.sin(ry) * 0.2);
+  const acc = clamp(0.55 - dist * 0.009 + game.threat * 0.015, 0.1, 0.65) * (p.sprinting ? 0.55 : 1) * (zb.burst > 0 ? 0.8 : 1);
+  const hit = Math.random() < acc;
+  const e = V(p.pos.x, p.pos.y + 1.2, p.pos.z);
+  if (hit) { if (p.local) hurtPlayer(zb.dmg); else sendToPlayer(p.id, { t: 'hurt', d: zb.dmg }); }
+  else { e.x += (Math.random() - 0.5) * 3; e.y += (Math.random() - 0.3) * 1.5; e.z += (Math.random() - 0.5) * 3; }
+  zb.lunge = 0.12;
+  banditFx(o, e);
+  if (net.mode === 'host') broadcast({ t: 'bs', o: v3(o), e: v3(e) });
+  makeNoise(zb.x, zb.z, 45);
+}
+function banditFx(o, e) {   // sound by distance and a tracer
+  const dist = o.distanceTo(yaw.position);
+  sfxGain = Math.max(0.05, 1 - dist / 220) * 0.8;
+  if (sfxGain > 0.02) sfx.rifle();
+  sfxGain = 1;
+  if (dist < 250) tracer(o, e);
+}
+// the nearest bandits light the ground with real spot lights (a fixed pool: the number of lights never changes)
+const BANDIT_LIGHTS = 3;
+const banditLights = Array.from({ length: BANDIT_LIGHTS }, () => {
+  const l = new THREE.SpotLight(0xfff1d6, 0, 40, Math.PI / 8, 0.5, 1.0);
+  scene.add(l, l.target);
+  return l;
+});
+const _hp = new THREE.Vector3();
+function updateBanditLights() {
+  const P = yaw.position, near = [];
+  for (const zb of zombies) {
+    if (zb.type !== 'bandit' || !zb.g || !zb.torch) continue;
+    const on = !zb.dead;
+    zb.torch.lens.visible = zb.torch.beam.visible = on;
+    zb.torch.beam.rotation.x = zb.state === 'awake' ? 0.04 : 0.22;   // patrolling: lit ground ahead, fighting: aimed at you
+    if (on) near.push([Math.hypot(zb.x - P.x, zb.z - P.z), zb]);
+  }
+  near.sort((a, b) => a[0] - b[0]);
+  banditLights.forEach((l, i) => {
+    const zb = near[i] && near[i][1];
+    if (!zb) { l.intensity = 0; return; }
+    zb.head.getWorldPosition(_hp);
+    const ry = zb.g.rotation.y, fx = Math.sin(ry), fz = Math.cos(ry), awake = zb.state === 'awake';
+    l.position.set(_hp.x + fx * 0.3, _hp.y, _hp.z + fz * 0.3);
+    l.target.position.set(_hp.x + fx * 14, _hp.y - (awake ? 0.6 : 3.2), _hp.z + fz * 14);
+    l.intensity = FLASH_I * 0.75;
+  });
+}
 // spawn director: the higher the threat, the more often awake hunters show up around the players
 const director = { t: 40 };
 function updateDirector(dt) {
@@ -1873,6 +2073,11 @@ function updateDirector(dt) {
   if (game.camp && Math.hypot(tp.pos.x - game.camp.x, tp.pos.z - game.camp.z) < game.camp.r) return;
   const n = 1 + Math.floor(Math.random() * Math.min(4, 1 + game.threat * 0.5));
   const a = (tp.local ? yaw.rotation.y : tp.yaw) + Math.PI + (Math.random() - 0.5) * 2;   // mostly from behind
+  if (game.threat >= 2 && Math.random() < 0.15) {   // a bandit group on the players' trail
+    const q = randomSpawnPoint(tp.pos, 80, 110, 30);
+    spawnBandits(q.x, q.z, 1 + Math.floor(Math.random() * 4), { awake: true });
+    return;
+  }
   for (let i = 0; i < n; i++) {
     const cx = tp.pos.x - Math.sin(a) * 75, cz = tp.pos.z - Math.cos(a) * 75;
     spawnHunter(cx, cz, 0, 18);
@@ -1928,12 +2133,26 @@ function removePickup(p) {
   scene.remove(p.g); pickups.splice(i, 1);
   if (net.mode === 'host' && net.conns.size) broadcast({ t: 'pkx', id: p.id });
 }
-const canTake = p => p.type === 'weapon' || p.type === 'supply' || (p.type === 'nv' ? !inv.nv : p.type === 'health' ? player.hp < 100 :
+// medkits go to the inventory (up to MED_MAX) and are used with [C] whenever the player wants: +MED_HP after MED_T s
+const MED_MAX = 3, MED_HP = 50, MED_T = 1.6;
+function useMedkit() {
+  if (!player.alive || player.healT > 0) return;
+  if (inv.med <= 0) { notice('Nie masz apteczki'); sfx.empty(); return; }
+  if (player.hp >= 100) { notice('Masz pełne zdrowie'); return; }
+  player.healT = MED_T; player.reloading = 0; setBuild(false); sfx.swap();
+}
+function updateHeal(dt) {
+  if (!(player.healT > 0) || (player.healT -= dt) > 0) return;
+  player.healT = 0; inv.med--;
+  player.hp = Math.min(100, player.hp + MED_HP);
+  notice(`+${MED_HP} zdrowia · apteczki: ${inv.med}/${MED_MAX}`); sfx.pickup();
+}
+const canTake = p => p.type === 'weapon' || p.type === 'supply' || (p.type === 'nv' ? !inv.nv : p.type === 'health' ? inv.med < MED_MAX :
   WEAPONS.some((w, i) => inv.owned[i] && w.max !== Infinity && inv.reserve[i] < w.max));
 function applyPickup(type, weapon) {
   if (type === 'ammo') { giveAmmo(1); notice('+ amunicja'); sfx.pickup(); }
-  else if (type === 'health') { player.hp = Math.min(100, player.hp + 30); notice('+30 zdrowia'); sfx.pickup(); }
-  else if (type === 'supply') { if (net.mode !== 'client') game.supplies += SUPPLY_CACHE; notice(`+${SUPPLY_CACHE} zapasy na fortyfikacje`); sfx.weapon(); }
+  else if (type === 'health') { inv.med = Math.min(MED_MAX, inv.med + 1); notice(`+ apteczka (${inv.med}/${MED_MAX}) — [C] użyj`); sfx.pickup(); }
+  else if (type === 'supply') { teamStock(SUPPLY_CACHE, 0); notice(`+${SUPPLY_CACHE} materiały budowlane [B]`); sfx.weapon(); }
   else if (type === 'nv') { inv.nv = true; notice('Znaleziono noktowizor!  [N] włącz'); sfx.weapon(); }
   else if (WEAPONS[weapon]) { pickWeapon(weapon); sfx.weapon(); }
 }
@@ -2038,7 +2257,7 @@ function updateInteract(dt) {
   curInteract = null;
   if (player.alive) {
     let bd = Infinity;
-    for (const it of interactables) {
+    for (const it of interactables.concat(localItems())) {
       if (!it.active()) continue;
       const d = Math.hypot(it.x - yaw.position.x, it.z - yaw.position.z);
       if (d < it.r && d < bd && Math.abs(it.y - yaw.position.y) < 3) { bd = d; curInteract = it; }
@@ -2105,10 +2324,11 @@ function explode(p, visual = false) {
 // ================================================================ player & inventory
 // start: baseball bat and a pistol with a little ammo; everything else (night vision too) must be found
 const START_WEAPONS = [0, 1];
-const inv = { owned: [], ammo: [], reserve: [], cur: 0, switchT: 0, nv: false };
+const inv = { owned: [], ammo: [], reserve: [], cur: 0, switchT: 0, nv: false, med: 1 };
 function resetPlayer() {
   Object.assign(player, { hp: 100, alive: true, vy: 0, onGround: true, reloading: 0, fireCd: 0, flash: true, nv: false, supp: false, sprinting: false, carry: 0,
-    kills: 0, headshots: 0, bob: 0, recoil: 0, hurt: 0, shake: 0, aimK: 0 });
+    kills: 0, headshots: 0, bob: 0, recoil: 0, hurt: 0, shake: 0, aimK: 0, healT: 0 });
+  inv.med = 1;
   WEAPONS.forEach((w, i) => {
     const own = START_WEAPONS.includes(i);
     inv.owned[i] = own; inv.ammo[i] = w.mag; inv.reserve[i] = w.melee ? Infinity : own ? w.start : 0;
@@ -2186,6 +2406,23 @@ let mouseDown = false, rightDown = false, triggerQueued = false, mapOpen = false
 addEventListener('keydown', e => {
   keys[e.code] = true;
   if (state !== 'playing') return;
+  if (player.down) {
+    if (e.code === 'KeyH' && !e.repeat) giveUp();
+    if (e.code === 'KeyM' && !e.repeat) { mapOpen = !mapOpen; mapEl.style.display = mapOpen ? 'block' : 'none'; }
+    if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+    return;
+  }
+  if (e.code === 'KeyC' && !e.repeat) { useMedkit(); return; }
+  if (e.code === 'KeyB' && !e.repeat) { setBuild(!build.on); return; }
+  if (build.on) {
+    if (e.code === 'KeyR' && !e.repeat) build.rot += Math.PI / 2;
+    if (/^Digit[1-5]$/.test(e.code)) pickBuild(+e.code[5] - 1);
+    if (e.code === 'KeyM' && !e.repeat) { mapOpen = !mapOpen; mapEl.style.display = mapOpen ? 'block' : 'none'; }
+    if (e.code === 'KeyF' && !e.repeat) setFlash(!player.flash);
+    if (e.code === 'KeyN' && !e.repeat) setNV(!player.nv);
+    if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+    return;
+  }
   if (e.code === 'KeyR') reload();
   if (/^Digit[1-6]$/.test(e.code)) equip(+e.code[5] - 1);
   if (e.code === 'KeyQ') cycleWeapon(-1);
@@ -2202,7 +2439,7 @@ addEventListener('mousedown', e => {
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; if (e.button === 2) rightDown = false; });
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('wheel', e => { if (state === 'playing') cycleWeapon(e.deltaY > 0 ? 1 : -1); });
+addEventListener('wheel', e => { if (state === 'playing') build.on ? pickBuild(build.k + (e.deltaY > 0 ? 1 : -1)) : cycleWeapon(e.deltaY > 0 ? 1 : -1); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = rightDown = false; });
 document.addEventListener('mousemove', e => {
   if (state !== 'playing' || document.pointerLockElement !== renderer.domElement) return;
@@ -2333,7 +2570,7 @@ function hurtPlayer(dmg) {
   player.hp -= dmg;
   player.hurt = 1; player.shake = Math.max(player.shake, 0.25);
   sfx.hurt();
-  if (player.hp <= 0) { player.hp = 0; die(); }
+  if (player.hp <= 0) { player.hp = 0; canBeRevived() ? goDown() : die(); }
 }
 
 function walkable(x, z, fromH, step) {
@@ -2344,13 +2581,22 @@ function walkable(x, z, fromH, step) {
 function updatePlayer(dt) {
   game.time += dt;
   const P = yaw.position;
+  if (player.down) {   // knocked down: lying on the ground, can only look around
+    pitch.position.y = Math.max(0.35, pitch.position.y - dt * 3); camera.rotation.z = 0.35;
+    gunHolder.visible = false; player.sprinting = false;
+    yaw.updateMatrixWorld(true); camera.getWorldPosition(player.eye); camera.getWorldDirection(player.look);
+    return;
+  }
+  updateHeal(dt);
+  const healing = player.healT > 0;
   const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   const len = Math.hypot(f, s);
   const sprint = (keys.ShiftLeft || keys.ShiftRight) && f > 0 && !rightDown;
   const g0 = groundHeight(P.x, P.z);
   const wet = g0 < WATER - 0.2;
-  let speed = (sprint ? 9 : rightDown ? 3.8 : 5.5) * (wet ? 0.55 : 1) * (1 - player.carry * 0.04);
+  const wired = forts.length && fortNear(P.x, P.z, 0.1, q => PIECES[q.k].id === 'wire');
+  let speed = (sprint ? 9 : rightDown ? 3.8 : 5.5) * (wet ? 0.55 : 1) * (wired ? 0.5 : 1) * (healing ? 0.5 : 1) * (1 - player.carry * 0.04);
   moving = len > 0;
   player.sprinting = sprint && moving;
   if (moving) {
@@ -2361,8 +2607,8 @@ function updatePlayer(dt) {
     else if (walkable(P.x + mx, P.z, g0, Math.abs(mx))) P.x += mx;
     else if (walkable(P.x, P.z + mz, g0, Math.abs(mz))) P.z += mz;
   }
-  collide(P, PLAYER_R);
-  const gh = groundHeight(P.x, P.z);
+  collide(P, PLAYER_R, P.y);   // low walls (sandbags) can be jumped over
+  const gh = Math.max(groundHeight(P.x, P.z), forts.length ? platformAt(P.x, P.z, P.y) : -Infinity);
   if (keys.Space && player.onGround && !wet) { player.vy = 7; player.onGround = false; }
   if (player.onGround) {
     if (P.y - gh > 0.7) player.onGround = false;   // walked off a ledge
@@ -2381,7 +2627,9 @@ function updatePlayer(dt) {
   inv.switchT = Math.max(0, inv.switchT - dt);
   player.fireCd -= dt;
   const locked = document.pointerLockElement === renderer.domElement;
-  if (player.fireCd <= 0 && locked && !mapOpen && (w.auto ? mouseDown : triggerQueued)) { fire(); triggerQueued = false; }
+  if (build.on) { if (triggerQueued && locked && !mapOpen) placeBuild(); triggerQueued = false; }
+  else if (healing) triggerQueued = false;
+  else if (player.fireCd <= 0 && locked && !mapOpen && (w.auto ? mouseDown : triggerQueued)) { fire(); triggerQueued = false; }
   if (!mouseDown && player.fireCd > 0.25) triggerQueued = false;
   if (player.reloading > 0) {
     player.reloading -= dt;
@@ -2398,7 +2646,7 @@ function updatePlayer(dt) {
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
   const scoped = w.scope && k > 0.85;
   scopeEl.style.display = scoped ? 'block' : 'none';
-  gunHolder.visible = !scoped;
+  gunHolder.visible = !scoped && !build.on && !healing;
   crossEl.style.opacity = Math.max(0, 1 - k * 2);
   dotEl.style.opacity = scoped ? 0 : 1;
 
@@ -2467,8 +2715,15 @@ function placePlayer(pt) {
 
 // ================================================================ tasks (no rounds: every finished task raises the threat)
 let task = null;
-const SEQ = ['meet', 'claim', 'supply', 'defend', 'hunt', 'radio'];
-const LOOP = ['clear', 'supply', 'hunt', 'defend'];
+// every 4th task of the loop sends the team far from the camp; the mutant comes back on its own (see updateMutant)
+const SEQ = ['meet', 'claim', 'supply', 'defend', 'radio'];
+const LOOP_POOL = ['clear', 'supply', 'defend', 'bandits', 'rescue', 'airdrop'];
+function loopTask() {
+  if ((game.taskN - SEQ.length) % 4 === 0) return 'expedition';
+  let type;
+  do type = LOOP_POOL[Math.floor(Math.random() * LOOP_POOL.length)]; while (type === game.lastType);
+  return type;
+}
 function makeFlare(x, z) {
   const y = groundHeight(x, z);
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.35, 6), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
@@ -2497,25 +2752,20 @@ function claimCamp(s, at = null) {
   addCollider(p.x, p.z, 1.4, 1.4, s.h, s.h + 0.6);
   const station = { cd: {}, x: p.x, z: p.z, g };   // cooldown per player
   game.campStation = station;
-  // workbench: build fortifications with the team's supplies
-  const wp = (at && at.wb) || settlementSpot(s, 1.2, 4, 10) || { x: p.x - 3, z: p.z + 2 };
-  const wb = new THREE.Group();
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.9), plankMat); top.position.y = 0.9; wb.add(top);
-  for (const [lx, lz] of [[-0.8, -0.38], [0.8, -0.38], [0.8, 0.38], [-0.8, 0.38]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.1), barkMat); l.position.set(lx, 0.45, lz); wb.add(l); }
-  const saw = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.12), poleMat); saw.position.set(0.3, 0.97, 0.1); wb.add(saw);
-  const wglow = new THREE.Sprite(glowMat(0x40a0ff)); wglow.scale.setScalar(1.5); wglow.position.y = 1.4; wb.add(wglow);
-  wb.position.set(wp.x, s.h, wp.z); meshify(wb); scene.add(wb);
-  station.wb = wb; station.wbx = wp.x; station.wbz = wp.z;
   Object.assign(siege, { hp: 100, grace: 60, waveT: 8, warnT: 0, alerts: {} });
   if (net.mode === 'client') return;   // the host runs the station
+  // the camp's supplies: a limited number of refills, more only from supply runs
+  teamStock(4, CAMP_RATIONS);
   interactables.push({ id: nextEntityId++, kind: 'station', x: p.x, y: s.h, z: p.z, r: 2.6, hold: 0.6,
-    label: u => (station.cd[u.id] || 0) > 0 ? `Skrzynia z amunicją (za ${Math.ceil(station.cd[u.id])} s)` : 'Uzupełnij amunicję',
+    label: u => game.rations <= 0 ? 'Zapasy obozu wyczerpane — przynieście nowe z wyprawy'
+      : (station.cd[u.id] || 0) > 0 ? `Skrzynia z amunicją (za ${Math.ceil(station.cd[u.id])} s)` : `Uzupełnij amunicję i zdrowie (zapasy obozu: ${game.rations})`,
     active: () => true,
-    use(u) { if ((station.cd[u.id] || 0) > 0) return; station.cd[u.id] = 60; reward(u, { ammo: 1.5, hp: 20, msg: '+ amunicja, +20 zdrowia', snd: 1 }); } });
-  interactables.push({ id: nextEntityId++, kind: 'workbench', x: wp.x, y: s.h, z: wp.z, r: 2.6, hold: 1.5,
-    label: () => fort.level >= FORT.length ? 'Fortyfikacje ukończone' : `Buduj: ${FORT[fort.level].name} — ${FORT[fort.level].cost} zapasów (macie ${game.supplies})`,
-    active: () => game.camp === s,
-    use(u) { buildNextFort(u); } });
+    use(u) {
+      if (game.rations <= 0) { reward(u, { msg: 'Brak zapasów w obozie — przynieście je z wyprawy' }); return; }
+      if ((station.cd[u.id] || 0) > 0) return;
+      station.cd[u.id] = 30; teamStock(0, -1);
+      reward(u, { ammo: 1.5, hp: 20, msg: `+ amunicja, +20 zdrowia · zostało zapasów: ${game.rations}`, snd: 1 });
+    } });
 }
 function makeCrate(x, y, z) {
   const g = new THREE.Group();
@@ -2527,93 +2777,258 @@ function makeCrate(x, y, z) {
 }
 const carried = () => players.reduce((n, p) => n + (p.carry || 0), 0);
 
-// ---- building supplies & camp fortifications
-// Supplies are a team stock (kept by the host): +2 per cache found in the wild, +9 per supply run.
-// At the camp workbench they buy fortification levels; everything built is lost if the camp falls.
-const SUPPLY_CACHE = 2;
-const FORT = [
-  { name: 'Wał z worków', cost: 4 },
-  { name: 'Zasieki', cost: 6 },
-  { name: 'Palisada', cost: 8 },
-  { name: 'Wieże strażnicze', cost: 10 },
-  { name: 'Reflektory', cost: 12 },
+// ---- building materials, camp supplies & fortifications
+// Materials (game.supplies) are a team stock kept by the host: +2 per blue cache in the wild, more from supply runs.
+// Players pick one element in build mode [B] and place it segment by segment anywhere they like; zombies smash them.
+// Camp supplies (game.rations) are the limited refills at the camp's ammo crate: only supply runs bring more.
+const SUPPLY_CACHE = 2, CAMP_RATIONS = 4;
+const PIECES = [
+  { id: 'sand', name: 'Worki z piaskiem', cost: 1, hp: 320, len: 3, th: 0.8, h: 0.85, block: true, power: 1, info: 'niska osłona, da się przeskoczyć' },
+  { id: 'wire', name: 'Zasieki', cost: 1, hp: 180, len: 3, th: 1.6, h: 1.1, block: false, power: 0.6, info: 'spowalniają i ranią zombie' },
+  { id: 'wall', name: 'Palisada', cost: 2, hp: 750, len: 3, th: 0.5, h: 2.5, block: true, power: 2, info: 'wysoka i wytrzymała ściana' },
+  { id: 'lamp', name: 'Reflektor', cost: 2, hp: 160, len: 0, th: 0.6, h: 5, block: true, power: 0.5, info: 'oświetla okolicę' },
+  { id: 'tower', name: 'Wieża strażnicza', cost: 4, hp: 900, len: 0, th: 2, h: 4.2, block: true, power: 3, info: 'wejdź na górę [E] — zombie cię nie dosięgną, ale mogą ją rozbić' },
 ];
-const fort = { level: 0, group: null, colliders: [], lamps: [] };
-const fortRing = s => s.r - 2;
-// points around the camp ring, skipping houses and other props; 4 gates (5 m wide) stay open at the same angles on every level
-const GATE_W = 5;
-function ringPoints(s, r, step, gates = true) {
-  const n = Math.round(Math.PI * 2 * r / step), out = [];
-  for (let i = 0; i < n; i++) {
-    const a = i / n * Math.PI * 2;
-    if (gates) { const ga = ((a - 0.4) % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2); if (Math.min(ga, Math.PI / 2 - ga) * r < GATE_W / 2) continue; }
-    const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
-    if (s.placed.some(o => o.r > 1 && Math.hypot(o.x - x, o.z - z) < o.r + 1)) continue;
-    out.push({ x, z, a, y: groundHeight(x, z) });
+// watchtowers stand square to the world (their railings are axis-aligned colliders); h is the platform height
+const snapRot = (k, r) => PIECES[k].id === 'tower' ? Math.round(r / (Math.PI / 2)) * (Math.PI / 2) : r;
+const onTower = (t, P = yaw.position) => Math.abs(P.x - t.x) < 1.05 && Math.abs(P.z - t.z) < 1.05 && P.y > t.y + PIECES[t.k].h - 0.6;
+function platformAt(x, z, y) {   // the floor of a watchtower under (x, z), if the player is up there
+  let top = -Infinity;
+  for (const t of forts) if (PIECES[t.k].id === 'tower' && Math.abs(x - t.x) < 1.05 && Math.abs(z - t.z) < 1.05 && y > t.y + PIECES[t.k].h - 0.6) top = Math.max(top, t.y + PIECES[t.k].h);
+  return top;
+}
+const forts = [];   // placed pieces: { id, k, x, z, y, r, hp, g, colliders, lamp }
+let fortDirty = false;
+const wireMat = new THREE.MeshStandardMaterial({ color: 0x8a8a88, metalness: 0.7, roughness: 0.45 });
+const stakeGeo = new THREE.CylinderGeometry(0.11, 0.13, 2.6, 6).translate(0, 1.3, 0);
+const spikeGeo = new THREE.CylinderGeometry(0.05, 0.08, 1.9, 5);
+const strandGeo = new THREE.BoxGeometry(3, 0.025, 0.025);
+const beamGeo2 = new THREE.BoxGeometry(3, 0.12, 0.1);
+const ghostOk = new THREE.MeshBasicMaterial({ color: 0x60ff80, transparent: true, opacity: 0.35, depthWrite: false });
+const ghostBad = new THREE.MeshBasicMaterial({ color: 0xff4030, transparent: true, opacity: 0.35, depthWrite: false });
+// the mesh of one element, in local coordinates: origin on the ground in the middle, length along x
+function pieceMesh(k) {
+  const d = PIECES[k], g = new THREE.Group();
+  const inst = (geo, mat, n, place) => {
+    const im = new THREE.InstancedMesh(geo, mat, n);
+    for (let i = 0; i < n; i++) { _m4.position.set(0, 0, 0); _m4.rotation.set(0, 0, 0); _m4.scale.set(1, 1, 1); place(_m4, i); _m4.updateMatrix(); im.setMatrixAt(i, _m4.matrix); }
+    im.computeBoundingSphere(); g.add(im);
+  };
+  if (d.id === 'sand') {   // three rows of bags, two deep at the bottom
+    const slots = [];
+    for (let row = 0; row < 3; row++) for (const dz of row < 2 ? [-0.2, 0.2] : [0]) for (let i = 0; i < 5; i++) slots.push([-1.2 + i * 0.6 + (row % 2) * 0.12 - 0.06, 0.12 + row * 0.24, dz]);
+    inst(sandGeo, sandMat, slots.length, (o, i) => { o.position.set(...slots[i]); o.rotation.y = (Math.sin(i * 7.3) * 0.5) * 0.15; });
+  } else if (d.id === 'wire') {   // crossed stakes with wire strands between them
+    inst(spikeGeo, logMat, 6, (o, i) => { o.position.set(-1.2 + Math.floor(i / 2) * 1.2, 0.55, 0); o.rotation.x = (i % 2 ? 1 : -1) * 0.75; });
+    inst(strandGeo, wireMat, 4, (o, i) => o.position.set(0, 0.35 + (i >> 1) * 0.4, (i % 2 ? 1 : -1) * 0.3));
+  } else if (d.id === 'wall') {   // stakes side by side, two cross beams behind them
+    inst(stakeGeo, logMat, 12, (o, i) => { o.position.set(-1.38 + i * 0.25, -0.15 - Math.abs(Math.sin(i * 3.1)) * 0.2, 0); o.rotation.z = Math.sin(i * 5.7) * 0.03; });
+    inst(beamGeo2, barkMat, 2, (o, i) => o.position.set(0, 0.7 + i * 1.1, -0.17));
+  } else if (d.id === 'lamp') {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 4.6, 8), poleMat); pole.position.y = 2.3; g.add(pole);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.35), poleMat); head.position.y = 4.7; g.add(head);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.25, 0.05), new THREE.MeshBasicMaterial({ color: 0xfff0c0 })); bulb.position.set(0, 4.7, 0.19); g.add(bulb);
+    for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.2), poleMat); leg.position.set(s * 0.3, 0.15, 0); leg.rotation.y = s * 0.6; g.add(leg); }
+  } else if (d.id === 'tower') {   // legs with braces, a plank floor, railings, a roof and a ladder on the +z side
+    const H = d.h, b = (w, h, dd, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), mat); m.position.set(x, y, z); g.add(m); return m; };
+    for (const [x, z] of [[-0.88, -0.88], [0.88, -0.88], [0.88, 0.88], [-0.88, 0.88]]) { b(0.16, H + 2.3, 0.16, barkMat, x, (H + 2.3) / 2, z); }
+    for (const s of [-1, 1]) {
+      const br = b(0.08, 2.5, 0.08, barkMat, s * 0.88, H * 0.45, 0); br.rotation.x = 0.62 * s;
+      const bz = b(0.08, 2.5, 0.08, barkMat, 0, H * 0.45, s * 0.88); bz.rotation.z = 0.62 * s;
+    }
+    b(2.1, 0.14, 2.1, plankMat, 0, H - 0.07, 0);
+    for (const s of [-1, 1]) { b(1.9, 0.1, 0.06, plankMat, 0, H + 0.9, s * 0.92); b(0.06, 0.1, 1.9, plankMat, s * 0.92, H + 0.9, 0); b(1.9, 0.1, 0.06, plankMat, 0, H + 0.45, -0.92); }
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 0.9, 4), roofMat); roof.rotation.y = Math.PI / 4; roof.position.y = H + 2.75; g.add(roof);
+    for (const x of [-0.25, 0.25]) b(0.06, H + 0.4, 0.06, barkMat, x, (H + 0.4) / 2, 1.12);
+    for (let y = 0.4; y < H; y += 0.45) b(0.5, 0.05, 0.05, barkMat, 0, y, 1.12);
   }
+  return g;
+}
+// square boxes along the piece: its colliders and the space it takes when placed
+function pieceBoxes(k, x, z, r) {
+  const d = PIECES[k];
+  if (!d.len) return [{ x, z, w: d.th }];
+  const c = Math.cos(r), s = -Math.sin(r), n = Math.ceil(d.len / d.th) + 1, out = [];
+  for (let i = 0; i < n; i++) { const t = -d.len / 2 + d.th / 2 + i * (d.len - d.th) / (n - 1); out.push({ x: x + c * t, z: z + s * t, w: d.th }); }
   return out;
 }
-const stakeGeo = new THREE.CylinderGeometry(0.11, 0.13, 2.6, 6).translate(0, 1.3, 0);
-const spikeGeo = new THREE.CylinderGeometry(0.06, 0.09, 2.4, 5);
-const wallGeo = new THREE.BoxGeometry(3.1, 0.85, 0.7).translate(0, 0.42, 0);
-function buildFortLevel(s, L) {
-  const g = fort.group || (fort.group = new THREE.Group());
-  if (!g.parent) scene.add(g);
-  const prevBT = BT; BT = g; colliderSink = fort.colliders;
-  const R = fortRing(s);
-  // many identical pieces -> one instanced mesh per kind (cheap to draw)
-  const inst = (geo, mat, list, place) => {
-    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
-    list.forEach((q, i) => { _m4.position.set(0, 0, 0); _m4.rotation.set(0, 0, 0); _m4.scale.set(1, 1, 1); place(_m4, q, i); _m4.updateMatrix(); im.setMatrixAt(i, _m4.matrix); });
-    im.count = list.length; im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); g.add(im);
-  };
-  if (L === 1) {   // sandbag wall
-    const pts = ringPoints(s, R, 3.3);
-    inst(wallGeo, sandMat, pts, (o, q) => { o.position.set(q.x, q.y, q.z); o.rotation.y = -q.a + Math.PI / 2; });
-    for (const q of pts) for (const t of [-1, 0, 1]) addCollider(q.x - Math.sin(q.a) * t, q.z + Math.cos(q.a) * t, 0.9, 0.9, q.y, q.y + 0.85);
-  } else if (L === 2) {   // crossed spikes outside the wall: they slow attackers down
-    const pts = ringPoints(s, R + 4, 2.6).flatMap(q => [{ ...q, k: -1 }, { ...q, k: 1 }]);
-    inst(spikeGeo, logMat, pts, (o, q) => { o.position.set(q.x, q.y + 0.6, q.z); o.rotation.set(0, -q.a, 0); o.rotateX(0.9 * q.k); o.rotateZ(0.5); });
-  } else if (L === 3) {   // palisade behind the sandbags: stakes side by side
-    inst(stakeGeo, logMat, ringPoints(s, R + 1.3, 0.24), (o, q) => { o.position.set(q.x, q.y - 0.2 - Math.random() * 0.25, q.z); o.rotation.z = (Math.random() - 0.5) * 0.06; });
-    for (const q of ringPoints(s, R + 1.3, 0.8)) addCollider(q.x, q.z, 0.7, 0.7, q.y, q.y + 2.4);
-  } else if (L === 4) {   // watchtowers on the four diagonals
-    for (let k = 0; k < 4; k++) {
-      const a = Math.PI / 4 + k * Math.PI / 2;
-      for (const r of [R - 3, R - 6, R - 9]) {
-        const x = s.x + Math.cos(a) * r, z = s.z + Math.sin(a) * r;
-        if (s.placed.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 1.5)) continue;
-        makeHuntingStand(x, z, groundHeight(x, z), k, 4.5); break;
-      }
-    }
-  } else if (L === 5) {   // floodlights
-    for (let k = 0; k < 6; k++) {
-      const a = k / 6 * Math.PI * 2 + 0.3, x = s.x + Math.cos(a) * (R - 2.5), z = s.z + Math.sin(a) * (R - 2.5);
-      const l = makeLamp(x, z, groundHeight(x, z)); l.on = true; l.base = 55; l.dist = 30; fort.lamps.push(l);
-    }
+// signed distance from a point to a piece's footprint (a len x th rectangle, a circle for a lamp); < 0 inside
+function pieceDist(p, x, z) {
+  const d = PIECES[p.k], dx = x - p.x, dz = z - p.z;
+  if (!d.len) return Math.hypot(dx, dz) - d.th / 2;
+  const c = Math.cos(p.r), s = -Math.sin(p.r);
+  const qx = Math.abs(dx * c + dz * s) - d.len / 2, qy = Math.abs(dz * c - dx * s) - d.th / 2;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+}
+function fortNear(x, z, r, test = null) {
+  let best = null, bd = r;
+  for (const p of forts) {
+    if (Math.abs(p.x - x) > 4 + r || Math.abs(p.z - z) > 4 + r || (test && !test(p))) continue;
+    const d = pieceDist(p, x, z);
+    if (d < bd) { bd = d; best = p; }
   }
-  meshify(g);
-  BT = prevBT; colliderSink = null;
-  fort.level = L;
+  return best;
 }
-function syncFort(level) {
-  if (level < fort.level) destroyFort();
-  while (game.camp && fort.level < level) buildFortLevel(game.camp, fort.level + 1);
+// can piece k stand here? returns the height to put it at, or null
+function placeCheck(k, x, z, r) {
+  const boxes = pieceBoxes(k, x, z, r);
+  let lo = Infinity, hi = -Infinity;
+  for (const b of boxes) {
+    if (Math.abs(b.x) > EDGE - 5 || Math.abs(b.z) > EDGE - 5 || !isLand(b.x, b.z, 0.3)) return null;
+    const h = groundHeight(b.x, b.z); lo = Math.min(lo, h); hi = Math.max(hi, h);
+    const hw = b.w * 0.42;   // neighbours may touch a little
+    for (const c of nearColliders(b.x, b.z, b.w, _near))
+      if (c.maxX > b.x - hw && c.minX < b.x + hw && c.maxZ > b.z - hw && c.minZ < b.z + hw && c.maxY > h + 0.2 && c.minY < h + 2) return null;
+  }
+  if (hi - lo > 1.3) return null;
+  // other pieces (zasieki have no colliders): no box of the new one may sit inside them; touching ends is fine
+  if (fortNear(x, z, PIECES[k].len / 2 + 0.2, p => boxes.some(b => pieceDist(p, b.x, b.z) < -0.15))) return null;
+  return lo - 0.05;
 }
-function destroyFort() {
-  if (fort.group) scene.remove(fort.group);
-  fort.colliders.forEach(removeCollider);
-  for (const l of fort.lamps) { const i = lamps.indexOf(l); if (i >= 0) lamps.splice(i, 1); if (l.light) l.light.intensity = 0; }
-  Object.assign(fort, { level: 0, group: null, colliders: [], lamps: [] });
+function setPieceLook(p) {   // the more damaged, the more it sags and leans
+  const f = clamp(p.hp / PIECES[p.k].hp, 0, 1);
+  p.g.position.y = p.y - (1 - f) * 0.18 * Math.min(1, PIECES[p.k].h);
+  p.g.rotation.z = (1 - f) * 0.07 * (p.id % 2 ? 1 : -1);
 }
-function buildNextFort(u) {
-  const next = FORT[fort.level];
-  if (!next || !game.camp) return;
-  if (game.supplies < next.cost) { reward(u, { msg: `Za mało zapasów: ${next.name} kosztuje ${next.cost}, macie ${game.supplies}` }); return; }
-  game.supplies -= next.cost;
-  buildFortLevel(game.camp, fort.level + 1);
-  announce('OBÓZ UMOCNIONY', `${next.name} (poziom ${fort.level}/5) — obóz trudniej zdobyć`);
+function addPiece(id, k, x, z, r, y, hp = PIECES[k].hp) {
+  const d = PIECES[k], g = pieceMesh(k);
+  g.position.set(x, y, z); g.rotation.y = r; meshify(g); scene.add(g);
+  const p = { id, k, x, z, y, r, hp, g, colliders: [], lamp: null };
+  if (d.block) for (const b of pieceBoxes(k, x, z, r)) p.colliders.push(addCollider(b.x, b.z, b.w, b.w, y - 0.5, y + d.h));
+  if (d.id === 'tower') {
+    const T = y + d.h;
+    for (const s of [-1, 1]) { p.colliders.push(addCollider(x, z + s * 0.95, 2, 0.12, T, T + 1), addCollider(x + s * 0.95, z, 0.12, 2, T, T + 1)); }
+    p.colliders.forEach(c => c.thin = true);   // thin posts and planks: shots and eyes pass through
+  }
+  if (d.id === 'lamp') { p.lamp = addLamp({ x: x + Math.sin(r) * 0.6, y: y + 4.6, z: z + Math.cos(r) * 0.6, on: true, base: 60, dist: 34, color: 0xfff0d0 }); }
+  setPieceLook(p);
+  forts.push(p); fortDirty = true;
+  return p;
+}
+function removePiece(p, broken = false) {
+  const i = forts.indexOf(p);
+  if (i < 0) return;
+  forts.splice(i, 1);
+  scene.remove(p.g);
+  p.colliders.forEach(removeCollider);
+  if (p.lamp) { const j = lamps.indexOf(p.lamp); if (j >= 0) lamps.splice(j, 1); for (const q of lightPool) if (q.lamp === p.lamp) { q.lamp = null; q.light.intensity = 0; } }
+  if (broken) {
+    spawnParticles(V(p.x, p.y + 0.6, p.z), PIECES[p.k].id === 'sand' ? 0x8a7a5a : 0x5a4430, 22, 4, 1.6);
+    const dd = Math.hypot(p.x - yaw.position.x, p.z - yaw.position.z);
+    if (dd < 50) sfx.thud();
+  }
+  fortDirty = true;
+}
+function damagePiece(p, dmg) {   // host only
+  if (!forts.includes(p)) return;
+  p.hp -= dmg; fortDirty = true;
+  spawnParticles(V(p.x, p.y + Math.min(1, PIECES[p.k].h * 0.6), p.z), PIECES[p.k].id === 'sand' ? 0x8a7a5a : 0x5a4430, 4, 2, 1);
+  if (p.hp <= 0) {
+    removePiece(p, true);
+    const camp = game.camp;
+    if (camp && Math.hypot(p.x - camp.x, p.z - camp.z) < camp.r + 20)
+      players.forEach(q => { if (q.alive && Math.hypot(q.pos.x - p.x, q.pos.z - p.z) < 120) reward(q, { msg: `Zombie rozbiły: ${PIECES[p.k].name}` }); });
+  } else setPieceLook(p);
+}
+// the team's stock lives on the host; clients see it in the task and world updates
+function teamStock(materials, rations) {
+  if (net.mode === 'client') return;
+  game.supplies = Math.max(0, game.supplies + materials);
+  game.rations = Math.max(0, game.rations + rations);
   if (net.mode === 'host') sendWorldAll();
+}
+function tryBuild(u, k, x, z, r) {   // host / solo
+  const d = PIECES[k];
+  if (!d || !u.alive || Math.hypot(u.pos.x - x, u.pos.z - z) > 12) return;
+  r = snapRot(k, r);
+  if (game.supplies < d.cost) { reward(u, { msg: `Za mało materiałów: ${d.name} kosztuje ${d.cost}, macie ${game.supplies}` }); return; }
+  const y = placeCheck(k, x, z, r);
+  if (y === null) { reward(u, { msg: 'Tu nie da się tego postawić' }); return; }
+  teamStock(-d.cost, 0);
+  addPiece(nextEntityId++, k, x, z, r, y);
+  reward(u, { msg: `${d.name} postawione (materiały: ${game.supplies})`, snd: 1 });
+}
+// fortifications by the camp make the siege easier: 0..5, like the old fortification levels
+function fortLevel(camp = game.camp) {
+  if (!camp) return 0;
+  let pw = 0;
+  for (const p of forts) if (Math.hypot(p.x - camp.x, p.z - camp.z) < camp.r + 15) pw += PIECES[p.k].power * clamp(p.hp / PIECES[p.k].hp, 0, 1);
+  return Math.min(5, pw / 6);
+}
+const campPieces = (camp = game.camp) => camp ? forts.filter(p => Math.hypot(p.x - camp.x, p.z - camp.z) < camp.r + 15).length : 0;
+// zasieki: slow down and cut whatever walks through them, and get torn up in the process
+let wireT = 0;
+function updateForts(dt) {
+  if (net.mode === 'client' || !forts.length || (wireT -= dt) > 0) return;
+  wireT = 0.25;
+  for (const zb of zombies) {
+    if (zb.dead || !zb.g || zb.state !== 'awake') continue;
+    const p = fortNear(zb.x, zb.z, 0.3, q => PIECES[q.k].id === 'wire');
+    if (!p) continue;
+    zb.slow = Math.max(zb.slow, 0.35);
+    if (Math.random() < 0.5) damageZombie(zb, 3 + game.threat * 0.5, V(zb.x, zb.g.position.y + 0.6, zb.z), false, -1);
+    damagePiece(p, 2.5 * (zb.type === 'brute' ? 3 : zb.type === 'mutant' ? 6 : 1));
+  }
+}
+// ---- network: the host sends the whole list when anything changed
+const fortState = () => ({ t: 'fo', l: forts.map(p => [p.id, p.k, r2(p.x), r2(p.z), r2(p.r), r2(p.y), Math.round(p.hp)]) });
+function applyForts(l) {
+  const seen = new Set();
+  for (const [id, k, x, z, r, y, hp] of l) {
+    seen.add(id);
+    const p = forts.find(q => q.id === id);
+    if (!p) { addPiece(id, k, x, z, r, y, hp); continue; }
+    if (hp < p.hp) spawnParticles(V(p.x, p.y + 0.6, p.z), PIECES[p.k].id === 'sand' ? 0x8a7a5a : 0x5a4430, 4, 2, 1);
+    p.hp = hp; setPieceLook(p);
+  }
+  for (const p of [...forts]) if (!seen.has(p.id)) removePiece(p, true);
+}
+
+// ---- build mode [B]: pick an element (1-4 / wheel), aim, left click to place, R turns it
+const build = { on: false, k: 0, rot: 0, ghost: null, ghostK: -1, x: 0, z: 0, r: 0, y: null, why: '' };
+function setBuild(on) {
+  if (on && (!player.alive || state !== 'playing')) return;
+  build.on = on;
+  if (build.ghost) build.ghost.visible = false;
+  $('build').style.display = on ? 'block' : 'none';
+  if (on) { player.reloading = 0; renderBuildBar(); }
+}
+function pickBuild(k) { build.k = (k + PIECES.length) % PIECES.length; sfx.swap(); renderBuildBar(); }
+function renderBuildBar() {
+  $('buildlist').innerHTML = PIECES.map((d, i) => `<div class="${i === build.k ? 'cur' : ''}${game.supplies < d.cost ? ' poor' : ''}"><b>${i + 1}</b> ${d.name} <small>${d.cost} mat.</small></div>`).join('');
+}
+function updateBuild() {
+  if (!build.on) return;
+  if (!player.alive) { setBuild(false); return; }
+  if (build.ghostK !== build.k) {
+    if (build.ghost) scene.remove(build.ghost);
+    build.ghost = pieceMesh(build.k); build.ghostK = build.k;
+    build.ghost.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = false; } });
+    scene.add(build.ghost);
+  }
+  // where the player looks, 2-8 m away
+  const hit = raycastWorld(player.eye, player.look, 9);
+  const hl = Math.hypot(player.look.x, player.look.z) || 1;
+  const reach = clamp(hit.kind ? hit.dist * hl : 5, 2.2, 8);
+  build.x = player.eye.x + player.look.x / hl * reach; build.z = player.eye.z + player.look.z / hl * reach;
+  const step = Math.PI / 12;
+  build.r = snapRot(build.k, Math.round((yaw.rotation.y + build.rot) / step) * step);
+  build.y = placeCheck(build.k, build.x, build.z, build.r);
+  const d = PIECES[build.k];
+  build.why = game.supplies < d.cost ? `Za mało materiałów (macie ${game.supplies}, potrzeba ${d.cost})` : build.y === null ? 'Tu nie da się postawić' : '';
+  const ok = !build.why, mat = ok ? ghostOk : ghostBad;
+  build.ghost.traverse(o => { if (o.isMesh) o.material = mat; });
+  build.ghost.position.set(build.x, build.y ?? groundHeight(build.x, build.z), build.z);
+  build.ghost.rotation.y = build.r;
+  build.ghost.visible = true;
+  $('buildinfo').textContent = build.why || `${d.name}: ${d.info} · wytrzymałość ${d.hp}`;
+  $('buildinfo').className = ok ? '' : 'bad';
+}
+function placeBuild() {
+  if (!build.on || build.why) { if (build.why) { notice(build.why); sfx.empty(); } return; }
+  if (net.mode === 'client') sendTo(net.host, { t: 'build', k: build.k, x: r2(build.x), z: r2(build.z), r: r2(build.r) });
+  else tryBuild(player, build.k, build.x, build.z, build.r);
+  sfx.thud();
 }
 // supply caches appear at random places around the players
 let cacheT = 20;
@@ -2632,7 +3047,7 @@ function updateCaches(dt) {
 // ---- camp siege (co-op only): the horde keeps pressing on the camp, so part of the team has to stay and hold it.
 // Every threat level makes it harder: more defenders needed, faster losses, bigger waves.
 const siege = { on: false, hp: 100, need: 0, def: 0, grace: 0, waveT: 8, warnT: 0, tag: {}, alerts: {} };
-const siegeNeed = () => Math.max(1, Math.min(players.length - 1, 1 + Math.floor(game.threat / 2) - Math.floor(fort.level / 2)));
+const siegeNeed = () => Math.max(1, Math.min(players.length - 1, 1 + Math.floor(game.threat / 2) - Math.floor(fortLevel() / 2)));
 const inCampArea = (p, camp) => p.alive && Math.hypot(p.pos.x - camp.x, p.pos.z - camp.z) < camp.r + 10;
 function announce(big, sub) {   // banner for everyone
   banner(big, sub);
@@ -2640,14 +3055,6 @@ function announce(big, sub) {   // banner for everyone
 }
 function updateSiege(dt) {
   const camp = game.camp;
-  // spikes (fortification level 2+) slow down anything that walks through them
-  if (camp && fort.level >= 2 && net.mode !== 'client') {
-    const R = fortRing(camp);
-    for (const z of zombies) if (!z.dead && z.state === 'awake' && Math.abs(z.x - camp.x) < R + 8 && Math.abs(z.z - camp.z) < R + 8) {
-      const d = Math.hypot(z.x - camp.x, z.z - camp.z);
-      if (d > R + 1.5 && d < R + 6.5) z.slow = Math.max(z.slow, 0.15);
-    }
-  }
   siege.on = !!camp && players.length > 1;
   if (!siege.on || net.mode === 'client') return;
   if (siege.grace > 0) { siege.grace -= dt; return; }
@@ -2658,8 +3065,9 @@ function updateSiege(dt) {
   let inside = 0;
   for (const z of zombies) if (z.tag === siege.tag && !z.dead && z.state === 'awake' && Math.hypot(z.x - camp.x, z.z - camp.z) < camp.r * 0.8) inside++;
   loss += inside * 0.4;   // attackers that broke in
-  loss *= 1 - 0.14 * fort.level;   // every fortification level holds the horde back better
-  siege.hp = loss > 0 ? siege.hp - loss * dt : Math.min(100, siege.hp + (0.4 + 0.15 * fort.level) * dt);
+  const fl = fortLevel();
+  loss *= 1 - 0.14 * fl;   // fortifications around the camp hold the horde back better
+  siege.hp = loss > 0 ? siege.hp - loss * dt : Math.min(100, siege.hp + (0.4 + 0.15 * fl) * dt);
   // waves for the defenders to fight (only spawned when someone is there to see them)
   if (siege.def > 0 && (siege.waveT -= dt) <= 0) {
     siege.waveT = Math.max(7, 22 - game.threat * 1.5);
@@ -2688,9 +3096,7 @@ function updateSiege(dt) {
 function loseCamp() {
   const s = game.camp;
   if (!s) return;
-  destroyFort();
-  if (game.campStation && game.campStation.wb) scene.remove(game.campStation.wb);
-  for (let i = interactables.length - 1; i >= 0; i--) if (interactables[i].kind === 'workbench') interactables.splice(i, 1);
+  if (net.mode !== 'client') for (const p of forts.filter(q => Math.hypot(q.x - s.x, q.z - s.z) < s.r + 15)) removePiece(p, true);   // the horde tears down the camp's fortifications
   s.claimed = s.cleared = false;
   if (s.fire) s.fire.on = false;
   const st = game.campStation;
@@ -2698,6 +3104,85 @@ function loseCamp() {
   const i = interactables.findIndex(it => it.kind === 'station');
   if (i >= 0) interactables.splice(i, 1);
   game.camp = null; game.campStation = null; siege.on = false;
+}
+// supply runs: a short trip near the camp, or (far) a long expedition with more crates, a tougher horde and a bigger haul
+function supplyRun(far) {
+  const camp = game.camp;
+  const [minD, maxD] = far ? [900, 1800] : [150, 500];
+  const near = locations().filter(s => s !== camp && !s.claimed && dist2D(s, camp) > minD && dist2D(s, camp) < maxD);
+  let target;
+  if (near.length && Math.random() < (far ? 0.8 : 0.6)) target = near[Math.floor(Math.random() * near.length)];
+  else {
+    const q = far ? randomSpawnPoint(camp, 900, 1500, 60) : randomSpawnPoint(camp, 250, 450, 60);
+    target = { x: q.x, z: q.z, h: groundHeight(q.x, q.z), r: 12, name: far ? 'Rozbity konwój' : 'Zrzut zapasów', placed: [{ x: q.x, z: q.z, r: 1 }] };
+  }
+  const N = far ? 5 : 3;
+  const loot = far ? { mat: 14, rat: 6 } : { mat: 6, rat: 3 };
+  populateSettlement(target, (far ? 6 : 3) + game.threat * 2, game.threat + (far ? 1 : 0));
+  if (far) for (let i = 0; i < 1 + Math.floor(game.threat / 4); i++) {   // a brute guards the haul
+    const q = settlementSpot(target, 1, 3, Math.max(4, target.r - 4)) || { x: target.x + 2, z: target.z };
+    createZombie(q.x, q.z, { home: target, stats: zombieStats(game.threat, Math.random, 'brute'), ax: target.x, az: target.z, pr: target.r });
+  }
+  const crates = [];
+  for (let i = 0; i < N; i++) {
+    const p = settlementSpot(target, 1, 6, target.r - 4) || { x: target.x + i * 3, z: target.z + 5 };
+    const g = makeCrate(p.x, target.h, p.z);
+    const c = { x: p.x, z: p.z, g, taken: false, by: null };
+    crates.push(c);
+    interactables.push({ id: nextEntityId++, kind: 'crate', x: p.x, y: target.h, z: p.z, r: 2.2, hold: 1.2, label: () => 'Zabierz zapasy', active: () => !c.taken,
+      use(u) {
+        if (c.taken) return;
+        c.taken = true; c.by = u.id; g.visible = false; makeNoise(c.x, c.z, 18);
+        reward(u, { carry: 1, msg: `Zapasy: ${crates.filter(k => k.taken).length}/${N}`, snd: 1 });
+      } });
+  }
+  let stage = 'collect';
+  return {
+    title: far ? 'Daleka wyprawa' : 'Wyprawa po zapasy',
+    desc: () => stage === 'collect'
+      ? (far ? `Daleko od obozu, ale z dużym łupem: ${target.name}, ${Math.round(dist2D(target, camp))} m. Zdobądź ${N} skrzyń — pilnuje ich silniejsza horda.`
+        : `Zdobądź ${N} skrzynie z zapasami (${target.name}, ${Math.round(dist2D(target, camp))} m od obozu).`)
+      : `Zanieś zapasy do obozu (${camp.name}).`,
+    progress: () => stage === 'collect' ? `Skrzynie: ${crates.filter(c => c.taken).length}/${N}` : `Niesione skrzynie: ${carried()}`,
+    markers() {
+      if (stage === 'return') return [{ x: camp.x, z: camp.z, color: '#60ff80', beam: 0x60ff80, label: 'Obóz' }];
+      if (alivePlayers().some(p => Math.hypot(p.pos.x - target.x, p.pos.z - target.z) < target.r + 40))
+        return crates.filter(c => !c.taken).map(c => ({ x: c.x, z: c.z, color: '#40a0ff', beam: 0x40a0ff, label: 'Zapasy' }));
+      return [{ x: target.x, z: target.z, color: '#ffcc33', beam: 0xffcc55, label: target.name }];
+    },
+    update() {
+      if (stage === 'collect' && crates.every(c => c.taken)) { stage = 'return'; notice('Wszystkie zapasy! Wracaj do obozu.'); }
+      // done when everyone carrying supplies is in the camp
+      const carriers = players.filter(p => (p.carry || 0) > 0);
+      return stage === 'return' && carriers.length > 0 && carriers.every(p => p.alive && Math.hypot(p.pos.x - camp.x, p.pos.z - camp.z) < camp.r);
+    },
+    cancel() {   // the camp fell: the trip is off
+      crates.forEach(c => { c.taken = true; scene.remove(c.g); });
+      players.forEach(p => { if (p.carry > 0) reward(p, { carry: -p.carry }); });
+    },
+    onDeath(u) {   // what the dead player carried falls back where it was found
+      if (!(u.carry > 0)) return;
+      crates.forEach(c => { if (c.taken && c.by === u.id) { c.taken = false; c.by = null; c.g.visible = true; } });
+      reward(u, { carry: -u.carry });
+      stage = 'collect';
+    },
+    done() {
+      players.forEach(p => { if (p.carry > 0) reward(p, { carry: -p.carry }); });
+      crates.forEach(c => scene.remove(c.g));
+      players.forEach(p => reward(p, { ammo: 1 }));
+      teamStock(loot.mat, loot.rat);
+      if (far) spawnPickup(camp.x + 2, camp.z + 2, 'weapon', 3 + Math.floor(Math.random() * 3));
+      return `Zapasy dostarczone: +${loot.mat} materiałów, +${loot.rat} zapasy obozu` + (far ? ', broń w obozie' : '');
+    },
+  };
+}
+function animateSurvivor(av, sp, ry, dt) {
+  const g = av.g;
+  g.position.y = groundHeight(g.position.x, g.position.z);
+  g.rotation.y = lerpAng(g.rotation.y, ry, Math.min(1, dt * 8));
+  av.walk += dt * Math.min(sp, 8) * 1.6;
+  const sw = Math.sin(av.walk) * Math.min(1, sp / 3) * 0.6;
+  av.legL.rotation.x = sw; av.legR.rotation.x = -sw;
 }
 const TASKS = {
   meet() {
@@ -2772,66 +3257,121 @@ const TASKS = {
       done() { claimCamp(target); return `Obóz założony: ${target.name}`; },
     };
   },
-  supply() {
+  // a bandit group has set up camp in the woods: wipe it out, the loot lies by their fire
+  bandits() {
     const camp = game.camp;
-    // a short trip: a village or forest location up to 500 m from the camp, otherwise a supply drop 250-450 m away
-    const near = locations().filter(s => s !== camp && !s.claimed && dist2D(s, camp) > 150 && dist2D(s, camp) < 500);
-    let target;
-    if (near.length && Math.random() < 0.6) target = near[Math.floor(Math.random() * near.length)];
-    else {
-      const q = randomSpawnPoint(camp, 250, 450, 60);
-      target = { x: q.x, z: q.z, h: groundHeight(q.x, q.z), r: 12, name: 'Zrzut zapasów', placed: [{ x: q.x, z: q.z, r: 1 }] };
+    const q = randomSpawnPoint(camp, 400, 750, 80), y = groundHeight(q.x, q.z);
+    makeCampfire(q.x, q.z, y, true);
+    for (let i = 0, n = 2 + Math.floor(Math.random() * 2); i < n; i++) {
+      const a = i * 2.2 + Math.random() * 0.6, tx = q.x + Math.cos(a) * 5.5, tz = q.z + Math.sin(a) * 5.5;
+      makeTent(tx, tz, groundHeight(tx, tz), Math.random);
     }
-    populateSettlement(target, 3 + game.threat * 2, game.threat);
-    const crates = [];
-    for (let i = 0; i < 3; i++) {
-      const p = settlementSpot(target, 1, 6, target.r - 4) || { x: target.x + i * 3, z: target.z + 5 };
-      const g = makeCrate(p.x, target.h, p.z);
-      const c = { x: p.x, z: p.z, g, taken: false, by: null };
-      crates.push(c);
-      interactables.push({ id: nextEntityId++, kind: 'crate', x: p.x, y: target.h, z: p.z, r: 2.2, hold: 1.2, label: () => 'Zabierz zapasy', active: () => !c.taken,
-        use(u) {
-          if (c.taken) return;
-          c.taken = true; c.by = u.id; g.visible = false; makeNoise(c.x, c.z, 18);
-          reward(u, { carry: 1, msg: `Zapasy: ${crates.filter(k => k.taken).length}/3`, snd: 1 });
-        } });
-    }
-    let stage = 'collect';
+    const n = 3 + Math.min(3, Math.floor(game.threat / 2)) + (players.length > 1 ? 1 : 0);
+    const grp = spawnBandits(q.x, q.z, n, { pr: 12 });
+    const left = () => grp.m.filter(b => !b.dead).length;
     return {
-      title: 'Wyprawa po zapasy',
-      desc: () => stage === 'collect' ? `Zdobądź 3 skrzynie z zapasami (${target.name}, ${Math.round(dist2D(target, camp))} m od obozu).` : `Zanieś zapasy do obozu (${camp.name}).`,
-      progress: () => stage === 'collect' ? `Skrzynie: ${crates.filter(c => c.taken).length}/3` : `Niesione skrzynie: ${carried()}`,
-      markers() {
-        if (stage === 'return') return [{ x: camp.x, z: camp.z, color: '#60ff80', beam: 0x60ff80, label: 'Obóz' }];
-        if (alivePlayers().some(p => Math.hypot(p.pos.x - target.x, p.pos.z - target.z) < target.r + 40))
-          return crates.filter(c => !c.taken).map(c => ({ x: c.x, z: c.z, color: '#40a0ff', beam: 0x40a0ff, label: 'Zapasy' }));
-        return [{ x: target.x, z: target.z, color: '#ffcc33', beam: 0xffcc55, label: target.name }];
-      },
-      update() {
-        if (stage === 'collect' && crates.every(c => c.taken)) { stage = 'return'; notice('Wszystkie zapasy! Wracaj do obozu.'); }
-        // done when everyone carrying supplies is in the camp
-        const carriers = players.filter(p => (p.carry || 0) > 0);
-        return stage === 'return' && carriers.length > 0 && carriers.every(p => p.alive && Math.hypot(p.pos.x - camp.x, p.pos.z - camp.z) < camp.r);
-      },
-      cancel() {   // the camp fell: the trip is off
-        crates.forEach(c => { c.taken = true; scene.remove(c.g); });
-        players.forEach(p => { if (p.carry > 0) reward(p, { carry: -p.carry }); });
-      },
-      onDeath(u) {   // what the dead player carried falls back where it was found
-        if (!(u.carry > 0)) return;
-        crates.forEach(c => { if (c.taken && c.by === u.id) { c.taken = false; c.by = null; c.g.visible = true; } });
-        reward(u, { carry: -u.carry });
-        stage = 'collect';
-      },
+      title: 'Obóz bandytów',
+      desc: () => `Bandyci rozbili obóz ${Math.round(dist2D(q, camp))} m od waszego. Zlikwidujcie wszystkich — mają broń i latarki, a ich strzały ściągają zombie.`,
+      progress: () => `Bandyci: ${left()}/${grp.m.length}`,
+      markers: () => [{ x: q.x, z: q.z, color: '#ff9a40', beam: 0xff9a40, label: 'Obóz bandytów' }],
+      update: () => left() === 0,
       done() {
-        players.forEach(p => { if (p.carry > 0) reward(p, { carry: -p.carry }); });
-        crates.forEach(c => scene.remove(c.g));
-        players.forEach(p => reward(p, { ammo: 1 }));
-        game.supplies += 9;
-        return 'Zapasy dostarczone (+9 na fortyfikacje)';
+        spawnPickup(q.x + 1.6, q.z, 'weapon', 2 + Math.floor(Math.random() * 4));
+        spawnPickup(q.x - 1.6, q.z, 'ammo'); spawnPickup(q.x, q.z + 1.6, 'ammo'); spawnPickup(q.x, q.z - 1.6, 'health');
+        teamStock(5, 2);
+        return 'Obóz bandytów rozbity: łup przy ognisku, +5 materiałów, +2 zapasy obozu';
       },
     };
   },
+  // a survivor hides among zombies: free them, then lead them back to the camp alive
+  rescue() {
+    const camp = game.camp;
+    const cand = locations().filter(s => s !== camp && !s.claimed && dist2D(s, camp) > 300 && dist2D(s, camp) < 750);
+    let target = cand.length ? cand[Math.floor(Math.random() * cand.length)] : null;
+    if (!target) { const q = randomSpawnPoint(camp, 350, 600, 60); target = { x: q.x, z: q.z, h: groundHeight(q.x, q.z), r: 12, name: 'Leśna kryjówka', placed: [{ x: q.x, z: q.z, r: 1 }] }; }
+    populateSettlement(target, 4 + game.threat * 2, game.threat);
+    const sp = settlementSpot(target, 1, 2, Math.max(4, target.r - 4)) || { x: target.x + 3, z: target.z };
+    const sv = { x: sp.x, z: sp.z, hp: 100, stage: 'trapped', av: buildAvatar('Ocalały'), ry: Math.random() * 6 };
+    sv.av.g.position.set(sv.x, groundHeight(sv.x, sv.z), sv.z); sv.av.g.rotation.y = sv.ry;
+    interactables.push({ id: nextEntityId++, kind: 'survivor', x: sv.x, y: groundHeight(sv.x, sv.z), z: sv.z, r: 2.5, hold: 2,
+      label: () => 'Uwolnij ocalałego', active: () => sv.stage === 'trapped',
+      use(u) { sv.stage = 'follow'; makeNoise(sv.x, sv.z, 25); reward(u, { msg: 'Ocalały idzie za wami — doprowadźcie go do obozu', snd: 1 }); } });
+    const leader = () => { let best = null, bd = 45; for (const p of alivePlayers()) { const d = Math.hypot(p.pos.x - sv.x, p.pos.z - sv.z); if (d < bd) { bd = d; best = p; } } return best; };
+    const t = {
+      title: 'Ratunek ocalałego',
+      desc: () => sv.stage === 'trapped' ? `W miejscu ${target.name} ukrywa się ocalały, otoczony przez zombie. Dotrzyj do niego i go uwolnij [E].`
+        : `Doprowadź ocalałego do obozu (${camp.name}). Idzie za najbliższym z was — chrońcie go, zombie mogą go zabić.`,
+      progress: () => sv.stage === 'trapped' ? `${Math.round(dist2D(sv, camp))} m od obozu` : `Ocalały: ${Math.ceil(Math.max(0, sv.hp))}% zdrowia · do obozu ${Math.round(dist2D(sv, camp))} m`,
+      markers: () => [{ x: sv.x, z: sv.z, color: '#60ff80', beam: sv.stage === 'trapped' ? 0x60ff80 : 0, label: 'Ocalały', sv: true }]
+        .concat(sv.stage === 'follow' ? [{ x: camp.x, z: camp.z, color: '#60ff80', beam: 0x60ff80, label: 'Obóz' }] : []),
+      update(dt) {
+        if (sv.stage !== 'follow') return false;
+        const g = sv.av.g, p = leader();
+        let sp = 0;
+        if (p) {
+          const dx = p.pos.x - sv.x, dz = p.pos.z - sv.z, d = Math.hypot(dx, dz);
+          if (d > 2.5) {
+            sp = d > 8 ? 5.8 : 3.5;
+            g.position.x += dx / d * sp * dt; g.position.z += dz / d * sp * dt;
+            collide(g.position, 0.35);
+            sv.ry = Math.atan2(-dx, -dz);
+          }
+        }
+        sv.x = g.position.x; sv.z = g.position.z;
+        animateSurvivor(sv.av, sp, sv.ry, dt);
+        // zombies that reach them bite
+        for (const zb of zombies) if (!zb.dead && zb.state === 'awake' && zb.type !== 'bandit' && Math.abs(zb.x - sv.x) < 1.6 && Math.abs(zb.z - sv.z) < 1.6) sv.hp -= zb.dmg * 0.6 * dt;
+        if (sv.hp <= 0) { t.failed = 'Ocalały zginął'; return false; }
+        return dist2D(sv, camp) < camp.r;
+      },
+      cancel() { sv.stage = 'gone'; scene.remove(sv.av.g); },
+      done() {
+        scene.remove(sv.av.g);
+        spawnPickup(camp.x + 1.5, camp.z, 'health');
+        teamStock(4, 3);
+        return 'Ocalały w obozie: +4 materiały, +3 zapasy obozu, apteczka';
+      },
+    };
+    return t;
+  },
+  // an air drop came down near the camp; a bandit group saw it too. Opening the crate takes a while and is loud
+  airdrop() {
+    const camp = game.camp;
+    const q = randomSpawnPoint(camp, 300, 600, 60), y = groundHeight(q.x, q.z);
+    const flare = makeFlare(q.x, q.z);
+    const cx = q.x + 1.5, cz = q.z;
+    const crate = makeCrate(cx, groundHeight(cx, cz), cz);
+    let stage = 'goto';
+    const a = Math.random() * Math.PI * 2;
+    const grp = spawnBandits(q.x + Math.cos(a) * 90, q.z + Math.sin(a) * 90, 2 + Math.floor(Math.random() * 3), { ax: q.x, az: q.z, pr: 8 });
+    interactables.push({ id: nextEntityId++, kind: 'crate', x: cx, y: groundHeight(cx, cz), z: cz, r: 2.6, hold: 5,
+      label: () => 'Otwórz zrzut', active: () => stage === 'goto',
+      use(u) {
+        stage = 'open'; makeNoise(q.x, q.z, 70);
+        for (let i = 0, n = 2 + game.threat; i < n; i++) spawnHunter(q.x, q.z, 40, 70);
+        reward(u, { msg: 'Zrzut otwarty! Hałas ściągnął zombie', snd: 1 });
+      } });
+    const banditsLeft = () => grp.m.filter(b => !b.dead);
+    const finish = () => { flare.remove(); scene.remove(crate); stage = 'gone'; };
+    return {
+      title: 'Zrzut z powietrza',
+      desc: () => `Samolot zrzucił skrzynię z zaopatrzeniem ${Math.round(dist2D(q, camp))} m od obozu (czerwona flara). Bandyci też ją widzieli — bądźcie pierwsi. Otwieranie [E] trwa 5 s i hałasuje.`,
+      progress: () => { const b = banditsLeft(); return b.length ? `Bandyci: ${b.length} · najbliższy ${Math.round(Math.min(...b.map(z => Math.hypot(z.x - q.x, z.z - q.z))))} m od zrzutu` : 'Bandyci zlikwidowani'; },
+      markers: () => [{ x: q.x, z: q.z, color: '#ff4a30', beam: 0xff4030, label: 'Zrzut', flare: true }],
+      update: () => stage === 'open',
+      cancel: finish,
+      done() {
+        finish();
+        spawnPickup(cx, cz + 1.5, 'weapon', 2 + Math.floor(Math.random() * 4));
+        spawnPickup(cx + 1.2, cz, 'health'); spawnPickup(cx - 1.2, cz, 'health');
+        spawnPickup(cx, cz - 1.5, 'ammo'); spawnPickup(cx + 1.2, cz - 1.2, 'ammo');
+        teamStock(6, 2);
+        return 'Zrzut zdobyty: broń, apteczki, amunicja, +6 materiałów, +2 zapasy obozu';
+      },
+    };
+  },
+  supply() { return supplyRun(false); },
+  expedition() { return supplyRun(true); },
   defend() {
     const camp = game.camp;
     let stage = 'goto', t = 0, spawned = 0, spawnT = 0;
@@ -2878,40 +3418,6 @@ const TASKS = {
       done: () => 'Sygnał nadany — ktoś odpowiedział...',
     };
   },
-  hunt() {
-    // a big mutant roams near the camp; its tracks on the compass are only approximate until you are close
-    const alive = alivePlayers();
-    const base = game.camp || { x: alive.reduce((a, p) => a + p.pos.x, 0) / alive.length, z: alive.reduce((a, p) => a + p.pos.z, 0) / alive.length };
-    const pt = randomSpawnPoint(base, 250, 450, 60);
-    const maxHp = Math.round((1200 + game.threat * 250) * (1 + 0.35 * (players.length - 1)));
-    const zb = createZombie(pt.x, pt.z, { patrol: true, pr: 70, stats: { type: 'mutant', speed: 2.4 + game.threat * 0.1, hp: maxHp, dmg: 40 + game.threat * 3, scale: 2.4 } });
-    let tx = pt.x, tz = pt.z, trackT = 0, roarT = 6;
-    const close = () => alivePlayers().some(p => Math.hypot(p.pos.x - zb.x, p.pos.z - zb.z) < 90);
-    return {
-      title: 'Polowanie na mutanta',
-      desc: () => 'W okolicy grasuje zmutowany olbrzym. Wytrop go i zabij — ślady na kompasie są przybliżone, dopóki nie podejdziesz blisko. Jego ryk ściąga inne zombie.',
-      progress: () => `Mutant: ${Math.ceil(Math.max(0, zb.hp) / maxHp * 100)}% zdrowia`,
-      markers: () => close() ? [{ x: zb.x, z: zb.z, color: '#c040ff', beam: 0xc040ff, label: 'Mutant' }]
-        : [{ x: tx, z: tz, color: '#c040ff', beam: 0xc040ff, label: 'Ślady mutanta' }],
-      update(dt) {
-        if ((trackT -= dt) <= 0) { trackT = 20; const a = Math.random() * Math.PI * 2, r = Math.random() * 60; tx = zb.x + Math.cos(a) * r; tz = zb.z + Math.sin(a) * r; }
-        if (zb.state === 'awake' && !zb.dead && (roarT -= dt) <= 0) {
-          roarT = Math.max(6, 14 - game.threat);
-          const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
-          if (d < 90) sfx.groan(Math.max(0.3, 1 - d / 90), 0);
-          makeNoise(zb.x, zb.z, 60);
-          for (let i = 0, n = 1 + Math.floor(game.threat / 3); i < n; i++) spawnHunter(zb.x, zb.z, 12, 28, { stats: zombieStats(game.threat, Math.random, 'runner') });
-        }
-        return zb.dead;
-      },
-      done() {
-        spawnPickup(zb.x, zb.z, 'weapon', 3 + Math.floor(Math.random() * 3));
-        spawnPickup(zb.x + 1.5, zb.z, 'ammo'); spawnPickup(zb.x - 1.5, zb.z, 'health');
-        players.forEach(p => reward(p, { ammo: 1 }));
-        return 'Mutant zabity';
-      },
-    };
-  },
   clear() {
     const camp = game.camp;
     const target = nearestSettlements(camp.x, camp.z, 1, s => !s.cleared)[0];
@@ -2927,9 +3433,85 @@ const TASKS = {
     };
   },
 };
+// ---- the mutant: a recurring hunt, apart from the task chain. Once the team has a camp a big mutant shows up
+// every 5-7 minutes (after the last one died). Left alone for too long it walks to the camp and smashes the fortifications.
+const MUTANT_FIRST = 150, MUTANT_EVERY = [300, 420], MUTANT_RAID = 150;
+const mutantEv = { t: MUTANT_FIRST, zb: null, maxHp: 0, n: 0, life: 0, tx: 0, tz: 0, trackT: 0, roarT: 6, raid: false, smashT: 0 };
+let clientEv = null;   // co-op client: what the host says about the mutant
+function spawnMutant() {
+  const camp = game.camp;
+  const pt = randomSpawnPoint(camp, 250, 450, 60);
+  const ev = mutantEv;
+  ev.maxHp = Math.round((1200 + game.threat * 250 + ev.n * 200) * (1 + 0.35 * (players.length - 1)));
+  ev.zb = createZombie(pt.x, pt.z, { patrol: true, pr: 70, stats: { type: 'mutant', speed: 2.4 + game.threat * 0.1, hp: ev.maxHp, dmg: 40 + game.threat * 3, scale: 2.4 } });
+  Object.assign(ev, { life: 0, tx: pt.x, tz: pt.z, trackT: 0, roarT: 6, raid: false, smashT: 0 });
+  announce('MUTANT W OKOLICY', `Wytropcie go, zanim dotrze do obozu (${Math.round(dist2D(pt, camp))} m od ${camp.name})`);
+  sfx.alarm();
+}
+function updateMutant(dt) {
+  if (net.mode === 'client') return;
+  const ev = mutantEv, camp = game.camp;
+  if (!ev.zb) { if (camp && (ev.t -= dt) <= 0) spawnMutant(); return; }
+  const zb = ev.zb;
+  if (zb.dead || !zombies.includes(zb)) {
+    if (zb.dead) {
+      spawnPickup(zb.x, zb.z, 'weapon', 3 + Math.floor(Math.random() * 3));
+      spawnPickup(zb.x + 1.5, zb.z, 'ammo'); spawnPickup(zb.x - 1.5, zb.z, 'health');
+      players.forEach(p => reward(p, { ammo: 1 }));
+      teamStock(4, 2);
+      announce('MUTANT ZABITY', '+4 materiały, +2 zapasy obozu · wróci, i będzie silniejszy');
+      sfx.done();
+      ev.n++;
+    }
+    ev.zb = null; ev.t = MUTANT_EVERY[0] + Math.random() * (MUTANT_EVERY[1] - MUTANT_EVERY[0]);
+    return;
+  }
+  ev.life += dt;
+  if ((ev.trackT -= dt) <= 0) { ev.trackT = 20; const a = Math.random() * Math.PI * 2, r = Math.random() * 60; ev.tx = zb.x + Math.cos(a) * r; ev.tz = zb.z + Math.sin(a) * r; }
+  if (zb.state === 'awake' && (ev.roarT -= dt) <= 0) {   // its roar calls runners
+    ev.roarT = Math.max(6, 14 - game.threat);
+    const d = Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z);
+    if (d < 90) sfx.groan(Math.max(0.3, 1 - d / 90), 0);
+    makeNoise(zb.x, zb.z, 60);
+    for (let i = 0, n = 1 + Math.floor(game.threat / 3); i < n; i++) spawnHunter(zb.x, zb.z, 12, 28, { stats: zombieStats(game.threat, Math.random, 'runner') });
+  }
+  if (!camp) return;
+  if (!ev.raid && ev.life > MUTANT_RAID) {
+    ev.raid = true;
+    announce('MUTANT IDZIE NA OBÓZ', `Zatrzymajcie go, zanim rozbije fortyfikacje w ${camp.name}`);
+    sfx.alarm();
+  }
+  if (!ev.raid) return;
+  // raid: walk to the camp (also when nobody is near enough for it to be simulated), then smash what's there
+  zb.ax = camp.x; zb.az = camp.z; zb.pr = 10; zb.pspeed = 1.8;
+  const dc = Math.hypot(zb.x - camp.x, zb.z - camp.z);
+  if (!zb.g && dc > 6) { const k = Math.min(1, 1.8 * dt / dc); zb.x += (camp.x - zb.x) * k; zb.z += (camp.z - zb.z) * k; }
+  if (dc < camp.r + 6) {
+    if (siege.on) siege.hp -= 1.2 * dt;
+    if ((ev.smashT -= dt) <= 0) {
+      ev.smashT = 1.2;
+      const p = fortNear(zb.x, zb.z, 6);
+      if (p) { damagePiece(p, 140); if (zb.g) zb.lunge = 0.3; }
+    }
+  }
+}
+function mutantMarkers() {
+  if (net.mode === 'client') return clientEv ? clientEv.m : [];
+  const zb = mutantEv.zb;
+  if (!zb || zb.dead) return [];
+  const close = alivePlayers().some(p => Math.hypot(p.pos.x - zb.x, p.pos.z - zb.z) < 90) || mutantEv.raid;
+  return close ? [{ x: zb.x, z: zb.z, color: '#c040ff', beam: 0xc040ff, label: 'Mutant' }] : [{ x: mutantEv.tx, z: mutantEv.tz, color: '#c040ff', beam: 0xc040ff, label: 'Ślady mutanta' }];
+}
+function mutantText() {
+  if (net.mode === 'client') return clientEv ? clientEv.txt : '';
+  const zb = mutantEv.zb;
+  if (!zb || zb.dead) return '';
+  return `MUTANT: ${Math.ceil(Math.max(0, zb.hp) / mutantEv.maxHp * 100)}% zdrowia` + (mutantEv.raid ? ' — idzie na obóz!' : ' — wytropcie go (fioletowy znacznik)');
+}
 function nextTask() {
   game.taskN++;
-  const type = game.taskN <= SEQ.length ? SEQ[game.taskN - 1] : LOOP[(game.taskN - SEQ.length - 1) % LOOP.length];
+  const type = game.taskN <= SEQ.length ? SEQ[game.taskN - 1] : loopTask();
+  game.lastType = type;
   task = TASKS[type]();
   task.type = type;
   banner(`ZADANIE ${game.taskN}`, task.title);
@@ -2941,7 +3523,15 @@ function updateTask(dt) {
   if (net.mode === 'client') return;   // tasks are run by the host
   if (game.nextTaskT > 0) { if ((game.nextTaskT -= dt) <= 0) nextTask(); return; }
   if (!task || task.finished) return;
-  if (task.update(dt)) {
+  const ok = task.update(dt);
+  if (task.failed) {   // e.g. the survivor died: no reward, no threat increase, next task soon
+    task.finished = true; task.fail = true; task.doneMsg = task.failed;
+    if (task.cancel) task.cancel();
+    banner('ZADANIE NIEUDANE', task.failed); sfx.alarm();
+    game.nextTaskT = 5;
+    return;
+  }
+  if (ok) {
     task.finished = true;
     const msg = task.done();
     task.doneMsg = msg;
@@ -2952,7 +3542,7 @@ function updateTask(dt) {
     game.nextTaskT = 5;
   }
 }
-const taskMarkers = () => (task && !task.finished ? task.markers() : []);
+const taskMarkers = () => (task && !task.finished ? task.markers() : []).concat(mutantMarkers());
 const primaryMarker = () => taskMarkers()[0];
 
 // ================================================================ HUD / overlay
@@ -2988,12 +3578,16 @@ function updateHUD(dt) {
     $('tasktitle').textContent = task ? (task.finished ? 'Wykonane!' : task.title) : '';
     $('taskdesc').textContent = task && !task.finished ? task.desc() : 'Czekaj na kolejne zadanie...';
     $('taskprog').textContent = task && !task.finished ? task.progress() : '';
-    $('stats').textContent = `Zagrożenie: ${game.threat} · zabite: ${player.kills} · zgony: ${game.deaths}` + (game.camp ? ` · obóz: ${game.camp.name}` : '') + `\nZapasy: ${game.supplies}` + (game.camp ? ` · fortyfikacje ${fort.level}/${FORT.length}` : '')
+    $('taskev').textContent = mutantText();
+    if (build.on) { renderBuildBar(); $('buildmat').textContent = `materiały: ${game.supplies}`; }
+    $('stats').textContent = `Zagrożenie: ${game.threat} · zabite: ${player.kills} · zgony: ${game.deaths}` + (game.camp ? ` · obóz: ${game.camp.name}` : '') + `\nMateriały [B]: ${game.supplies}` + (game.camp ? ` · zapasy obozu: ${game.rations} · umocnienia: ${campPieces()}` : '')
       + (siege.on && game.camp && (net.mode === 'client' || siege.grace <= 0) ? `\nOBÓZ ${Math.max(0, Math.round(siege.hp))}% · obrońcy ${siege.def}/${siege.need}${siege.def < siege.need ? ' — ZA MAŁO!' : ''}` : '')
       + (net.mode !== 'solo' ? `
 CO-OP ${net.code ? 'kod: ' + net.code : '(łączenie...)'} · graczy: ${players.length}/${MAX_PLAYERS}`
         + (net.mode === 'host' ? (net.public ? ' · w lobby' : ' · prywatna') : '')
         + (net.mode === 'client' ? ` · ping ${net.rtt} ms` + (net.kind === 'relay' ? ' (przez TURN)' : net.kind === 'direct' ? ' (bezpośrednio)' : '') : '') : '');
+    const md = $('med');
+    md.textContent = `APTECZKI [C]: ${inv.med}/${MED_MAX}`; md.className = inv.med > 0 ? '' : 'off';
     const fl = $('flash');
     fl.textContent = player.flash ? 'LATARKA [F]: wł. — zombie widzą światło' : player.nv ? 'NOKTOWIZOR [N]: wł. — nie świecisz' : (inv.nv ? 'BEZ ŚWIATŁA — [F] latarka · [N] noktowizor' : 'BEZ ŚWIATŁA — [F] latarka');
     fl.className = player.flash || player.nv ? '' : 'off';
@@ -3017,7 +3611,13 @@ CO-OP ${net.code ? 'kod: ' + net.code : '(łączenie...)'} · graczy: ${players.
       d.className = k === inv.cur ? 'cur' : inv.owned[k] ? 'own' : '';
     });
   }
-  if (curInteract) {
+  if (player.down) {
+    promptEl.style.display = 'block'; holdbarEl.style.display = 'none';
+    promptEl.textContent = `POWALONY — czekaj na pomoc drużyny (${Math.max(0, Math.ceil(player.downT))} s) · [H] poddaj się`;
+  } else if (player.healT > 0) {
+    promptEl.style.display = 'block'; promptEl.textContent = 'Opatrujesz się...';
+    holdbarEl.style.display = 'block'; holdfillEl.style.width = ((1 - player.healT / MED_T) * 100) + '%';
+  } else if (curInteract) {
     promptEl.style.display = 'block'; promptEl.textContent = `[E] ${curInteract.label(player)}`;
     holdbarEl.style.display = holdT > 0 ? 'block' : 'none'; holdfillEl.style.width = (holdT / curInteract.hold * 100) + '%';
   } else { promptEl.style.display = 'none'; holdbarEl.style.display = 'none'; }
@@ -3065,7 +3665,7 @@ function drawRadar() {
   for (const zb of zombies) {
     if (zb.dead || zb.state === 'idle' || !zb.g) continue;
     const [x, y] = to(zb.x, zb.z);
-    radar.fillStyle = zb.type === 'mutant' ? '#c040ff' : zb.type === 'brute' ? '#ff8a00' : zb.type === 'runner' ? '#ffd21a' : '#ff3020';
+    radar.fillStyle = zb.type === 'bandit' ? '#e8e8e8' : zb.type === 'mutant' ? '#c040ff' : zb.type === 'brute' ? '#ff8a00' : zb.type === 'runner' ? '#ffd21a' : '#ff3020';
     radar.beginPath(); radar.arc(x, y, zb.type === 'mutant' ? 6 : zb.type === 'brute' ? 4 : 2.5, 0, 7); radar.fill();
   }
   for (const m of taskMarkers()) {
@@ -3209,12 +3809,15 @@ function showOverlay(kind) {
         <tr><td>F / N</td><td>latarka / noktowizor (gdy go znajdziesz)</td></tr>
         <tr><td>X</td><td>tłumik (ciszej, słabiej)</td></tr>
         <tr><td>E (przytrzymaj)</td><td>interakcja</td></tr>
+        <tr><td>C</td><td>apteczka (+50 zdrowia, nosisz do 3)</td></tr>
+        <tr><td>B</td><td>tryb budowy: worki, zasieki, palisada, reflektor, wieża</td></tr>
         <tr><td>M</td><td>mapa</td></tr>
         <tr><td>ESC</td><td>pauza</td></tr>
       </table>
       <p style="color:#999;font-size:13px;margin:-10px 0 22px;line-height:1.5">Zombie patrolują osady i lasy, ale nie reagują, dopóki nie podejdziesz bardzo blisko, nie staniesz im przed oczami albo nie poświecisz latarką. Zaczynasz z kijem baseballowym i pistoletem z dwoma zapasowymi magazynkami. Amunicję i resztę broni znajdziesz w osadach i lasach, a noktowizor, który pozwala widzieć bez świecenia, w bazach wojskowych.
       Strzały budzą wszystko w promieniu kilkudziesięciu metrów, a długa strzelanina ściąga hordę z lasu — tłumik i kij jej nie wywołują. W lasach kryją się leśniczówki, obozy, blokady, cmentarze i opuszczone posterunki z zombie i łupem.<br>
-      Każde wykonane zadanie podnosi poziom zagrożenia. W co-op (do 8 graczy) horda bez przerwy naciera na obóz — część drużyny musi go pilnować, a z każdym poziomem zagrożenia potrzeba więcej obrońców. Zapasy z wypraw i niebieskich zrzutów w lesie wydajecie przy warsztacie w obozie na fortyfikacje. Gdy obóz padnie, fortyfikacje przepadają i trzeba zająć inną osadę.<br>
+      Każde wykonane zadanie podnosi poziom zagrożenia. W co-op (do 8 graczy) horda bez przerwy naciera na obóz — część drużyny musi go pilnować, a z każdym poziomem zagrożenia potrzeba więcej obrońców. Materiały z wypraw i niebieskich zrzutów w lesie wydajecie w trybie budowy [B]: wybieracie element (worki z piaskiem, zasieki, palisada, reflektor, wieża strażnicza) i stawiacie go segment po segmencie, gdzie chcecie — ale zombie potrafią je rozbić. Skrzynia z amunicją w obozie ma ograniczone zapasy, a nowe przynoszą tylko wyprawy. Kolejne zadania są losowe — wyprawy po zapasy, obrona obozu, obóz bandytów, ratunek ocalałego, zrzut z powietrza — a co czwarte wysyła was daleko od obozu po większy łup, a w okolicy regularnie pojawia się mutant. Gdy obóz padnie, jego fortyfikacje przepadają i trzeba zająć inną osadę.<br>
+      Po lasach krążą też uzbrojeni bandyci w grupach do czterech osób — wypatrzą cię z daleka i strzelają, a ich strzały budzą zombie. W co-op gracz z zerowym zdrowiem jest najpierw powalony: drużyna ma 45 s, żeby go podnieść (przytrzymaj E przy nim).<br>
       Po śmierci odradzasz się w losowym miejscu (a gdy masz obóz, w jego okolicy). Broń zostaje, połowa amunicji przepada.</p>
 `;
     renderLobby();
@@ -3304,7 +3907,7 @@ function removeRemote(id) {
   players.splice(i, 1);
 }
 const remoteState = p => ({ t: 's', id: p.id, x: +p.pos.x.toFixed(2), y: +p.pos.y.toFixed(2), z: +p.pos.z.toFixed(2),
-  ry: +p.yaw.toFixed(3), rx: +p.pitch.toFixed(3), f: p.flash ? 1 : 0, n: p.nv ? 1 : 0, a: p.alive ? 1 : 0, s: p.sprinting ? 1 : 0, w: p.w });
+  ry: +p.yaw.toFixed(3), rx: +p.pitch.toFixed(3), f: p.flash ? 1 : 0, n: p.nv ? 1 : 0, a: p.alive ? 1 : 0, s: p.sprinting ? 1 : 0, w: p.w, dn: p.down ? 1 : 0 });
 function onState(d) {
   if (d.id === player.id) return;
   const p = players.find(q => q.id === d.id);
@@ -3327,9 +3930,11 @@ function updateRemotes(dt) {
     const ox = p.pos.x, oz = p.pos.z;
     p.pos.set(a.x + (c.x - a.x) * k, a.y + (c.y - a.y) * k, a.z + (c.z - a.z) * k);
     p.yaw = lerpAng(a.ry, c.ry, k); p.pitch = a.rx + (c.rx - a.rx) * k;
-    const wasAlive = p.alive;
-    p.flash = !!c.f; p.nv = !!c.n; p.alive = !!c.a; p.sprinting = !!c.s; p.w = c.w;
-    if (wasAlive && !p.alive && net.mode === 'host' && task && task.onDeath) task.onDeath(p);
+    const wasAlive = p.alive, wasDown = p.down;
+    p.flash = !!c.f; p.nv = !!c.n; p.alive = !!c.a; p.sprinting = !!c.s; p.w = c.w; p.down = !!c.dn;
+    if (p.down && !wasDown) { notice(`${p.name} jest powalony! Podejdź i przytrzymaj E`); sfx.alarm(); }
+    // a real death (not being knocked down): what they carried falls back
+    if ((wasAlive || wasDown) && !p.alive && !p.down && net.mode === 'host' && task && task.onDeath) task.onDeath(p);
     p.eye.set(p.pos.x, p.pos.y + EYE, p.pos.z);
     p.look.set(-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch));
     // avatar
@@ -3418,8 +4023,8 @@ function addPickups(l) {
 // ---- world: camp, cleared places, things to use with [E]
 function worldState(p) {
   return { t: 'world',
-    camp: game.camp ? [settlements.indexOf(game.camp), r2(game.campStation.x), r2(game.campStation.z), r2(game.campStation.wbx), r2(game.campStation.wbz)] : null,
-    su: game.supplies, fl: fort.level,
+    camp: game.camp ? [settlements.indexOf(game.camp), r2(game.campStation.x), r2(game.campStation.z)] : null,
+    su: game.supplies, ra: game.rations,
     sc: settlements.map((s, i) => s.cleared ? i : -1).filter(i => i >= 0),
     pc: pois.map((q, i) => q.cleared ? i : -1).filter(i => i >= 0),
     sg: siege.on && siege.grace <= 0 ? [Math.round(siege.hp), siege.need, siege.def] : null,
@@ -3431,9 +4036,8 @@ function sendWorldAll() {
 const netItems = new Map();   // client: id -> synced interactable
 function applyWorld(d) {
   if (game.camp && (!d.camp || settlements[d.camp[0]] !== game.camp)) loseCamp();
-  if (d.camp && settlements[d.camp[0]] && game.camp !== settlements[d.camp[0]]) claimCamp(settlements[d.camp[0]], { x: d.camp[1], z: d.camp[2], wb: { x: d.camp[3], z: d.camp[4] } });
-  game.supplies = d.su || 0;
-  syncFort(game.camp ? d.fl || 0 : 0);
+  if (d.camp && settlements[d.camp[0]] && game.camp !== settlements[d.camp[0]]) claimCamp(settlements[d.camp[0]], { x: d.camp[1], z: d.camp[2] });
+  game.supplies = d.su || 0; game.rations = d.ra || 0;
   siege.on = !!d.sg; if (d.sg) [siege.hp, siege.need, siege.def] = d.sg;
   for (const i of d.sc || []) if (settlements[i]) { settlements[i].cleared = true; settlements[i].fire.on = true; }
   const pc = new Set(d.pc || []);
@@ -3472,7 +4076,8 @@ function taskState() {
   const t = task;
   return { t: 'task', n: game.taskN, threat: game.threat, done: game.completed, camp: game.camp ? settlements.indexOf(game.camp) : -1,
     task: t ? { title: t.title, fin: !!t.finished, desc: t.finished ? '' : t.desc(), prog: t.finished ? '' : t.progress(),
-      m: t.finished ? [] : t.markers().map(m => ({ x: m.x, z: m.z, color: m.color, beam: m.beam || 0, label: m.label, f: m.flare ? 1 : 0 })), msg: t.doneMsg || '' } : null };
+      m: t.finished ? [] : t.markers().map(m => ({ x: m.x, z: m.z, color: m.color, beam: m.beam || 0, label: m.label, f: m.flare ? 1 : 0, s: m.sv ? 1 : 0 })), msg: t.doneMsg || '', fail: t.fail ? 1 : 0 } : null,
+    su: game.supplies, ra: game.rations, ev: mutantEv.zb && !mutantEv.zb.dead ? { txt: mutantText(), m: mutantMarkers() } : null };
 }
 function hostReceive(conn, d) {
   if (d.t === 'hello') {
@@ -3486,6 +4091,7 @@ function hostReceive(conn, d) {
     sendTo(conn, taskState());
     sendTo(conn, { t: 'pk', l: pickups.map(pickupRow) });
     sendTo(conn, worldState(players.find(q => q.id === id)));
+    sendTo(conn, fortState());
     broadcast({ t: 'join', id, name }, conn);
     notice(`${name} dołączył do gry`);
   } else if (!conn.pid) return;
@@ -3503,9 +4109,15 @@ function hostReceive(conn, d) {
   else if (d.t === 'take') {   // first one to ask gets it
     const pk = pickups.find(q => q.id === d.id);
     if (pk) {
-      if (pk.type === 'supply') game.supplies += SUPPLY_CACHE;   // the team's stock lives on the host
+      if (pk.type === 'supply') teamStock(SUPPLY_CACHE, 0);   // the team's stock lives on the host
       sendTo(conn, { t: 'got', type: pk.type, w: pk.weapon }); removePickup(pk);
     }
+  } else if (d.t === 'revive') {   // to the host itself, or passed on to the downed player
+    const by = cleanName(d.by);
+    if (d.id === player.id) applyRevive(by); else sendToPlayer(d.id, { t: 'revive', by });
+  } else if (d.t === 'build') {
+    const p = players.find(q => q.id === conn.pid);
+    if (p) tryBuild(p, d.k | 0, +d.x || 0, +d.z || 0, +d.r || 0);
   } else if (d.t === 'use') {
     const it = interactables.find(q => q.id === d.id), p = players.find(q => q.id === conn.pid);
     if (it && p && p.alive && it.active() && Math.hypot(it.x - p.pos.x, it.z - p.pos.z) < it.r + 3) { it.use(p); sendWorldAll(); }
@@ -3538,18 +4150,36 @@ function clientReceive(d) {
   else if (d.t === 'reward') applyReward(d);
   else if (d.t === 'pong') net.rtt = Math.round(performance.now() - d.at);
   else if (d.t === 'world') applyWorld(d);
+  else if (d.t === 'fo') applyForts(d.l || []);
+  else if (d.t === 'revive') applyRevive(cleanName(d.by));
+  else if (d.t === 'bs' && Array.isArray(d.o) && Array.isArray(d.e)) banditFx(toV(d.o), toV(d.e));
 }
-let lastTaskKey = '';
+let lastTaskKey = '', clientSv = null;
+function updateClientSurvivor(dt) {
+  if (!clientSv) return;
+  const g = clientSv.av.g, dx = clientSv.tx - g.position.x, dz = clientSv.tz - g.position.z, d = Math.hypot(dx, dz);
+  let sp = 0;
+  if (d > 0.05) { sp = Math.min(d / dt, Math.max(3.5, d * 2)); const k = Math.min(1, sp * dt / d); g.position.x += dx * k; g.position.z += dz * k; clientSv.ry = Math.atan2(-dx, -dz); }
+  if (d > 30) g.position.set(clientSv.tx, 0, clientSv.tz);
+  animateSurvivor(clientSv.av, sp, clientSv.ry, dt);
+}
 function applyTaskState(d) {
   game.threat = d.threat; game.completed = d.done;
+  game.supplies = d.su || 0; game.rations = d.ra || 0; clientEv = d.ev || null;
   const t = d.task;
   // the meeting flare exists only in the host's world: make a local one
   const fm = t && !t.fin ? t.m.find(m => m.f) : null, fk = fm ? `${fm.x},${fm.z}` : '';
   if (fk !== clientFlareKey) { if (clientFlare) clientFlare.remove(); clientFlare = fm ? makeFlare(fm.x, fm.z) : null; clientFlareKey = fk; }
+  // the survivor (rescue task) lives in the host's world: show a copy that walks to where the host says it is
+  const sm = t && !t.fin ? t.m.find(m => m.s) : null;
+  if (sm && !clientSv) { clientSv = { av: buildAvatar('Ocalały'), tx: sm.x, tz: sm.z, ry: 0 }; clientSv.av.g.position.set(sm.x, groundHeight(sm.x, sm.z), sm.z); }
+  if (sm) { clientSv.tx = sm.x; clientSv.tz = sm.z; }
+  else if (clientSv) { scene.remove(clientSv.av.g); clientSv = null; }
   if (!t) { task = null; return; }
   const key = d.n + ':' + t.fin;
   if (key !== lastTaskKey && state !== 'menu') {
-    if (t.fin) { banner('ZADANIE WYKONANE', `${t.msg} · zagrożenie rośnie (${d.threat})`); sfx.done(); player.hp = Math.min(100, player.hp + 25); }
+    if (t.fin && t.fail) { banner('ZADANIE NIEUDANE', t.msg); sfx.alarm(); }
+    else if (t.fin) { banner('ZADANIE WYKONANE', `${t.msg} · zagrożenie rośnie (${d.threat})`); sfx.done(); player.hp = Math.min(100, player.hp + 25); }
     else { banner(`ZADANIE ${d.n}`, t.title); sfx.alarm(); }
   }
   lastTaskKey = key;
@@ -3787,6 +4417,7 @@ function updateNet(dt) {
   if (net.mode === 'host' && (net.taskT -= dt) <= 0) {
     net.taskT = 0.5;
     if (net.conns.size) broadcast(taskState());
+    if (fortDirty) { fortDirty = false; if (net.conns.size) broadcast(fortState()); }
     // a closed tab doesn't always fire 'close': drop players that went silent
     const now = performance.now();
     for (const c of [...net.conns.values()]) if (now - c.lastSeen > NET_TIMEOUT) dropConn(c);
@@ -3834,8 +4465,56 @@ function respawn() {
   placePlayer(c ? randomSpawnPoint(c, 250, 1500, 60) : randomSpawnPoint());
   notice(c ? `Odrodzenie w okolicy obozu (${c.name})` : 'Odrodzenie w losowym miejscu');
 }
+// ---- co-op: a player at 0 hp is knocked down, not dead. A teammate holding [E] next to them for 3 s gets them up;
+// otherwise they bleed out (or give up with [H]) and respawn as usual. With nobody left standing there is no one to help.
+const BLEED_T = 45, REVIVE_HOLD = 3, REVIVE_HP = 35;
+const canBeRevived = () => net.mode !== 'solo' && players.some(p => !p.local && p.alive);
+function goDown() {
+  setBuild(false);
+  Object.assign(player, { alive: false, down: true, downT: BLEED_T, aloneT: 0, reloading: 0, healT: 0 });
+  mouseDown = rightDown = false; scopeEl.style.display = 'none';
+  banner('POWALONY', 'Drużyna może cię podnieść — przytrzymaj E przy tobie');
+}
+function updateDown(dt) {
+  if (!player.down) return;
+  player.downT -= dt;
+  player.aloneT = players.some(p => !p.local && p.alive) ? 0 : player.aloneT + dt;
+  if (player.downT <= 0 || player.aloneT > 3) die();
+}
+function giveUp() { if (player.down) die(); }
+function applyRevive(by) {
+  if (!player.down) return;
+  Object.assign(player, { down: false, alive: true, hp: REVIVE_HP, hurt: 0 });
+  pitch.position.y = EYE; camera.rotation.z = 0;
+  banner('PODNIESIONY', `${by} postawił cię na nogi`); sfx.pickup();
+}
+function reviveTeammate(p) {
+  if (!p.down) return;
+  const msg = { t: 'revive', id: p.id, by: player.name };
+  if (net.mode === 'host') sendToPlayer(p.id, msg); else sendTo(net.host, msg);
+  notice(`Podnosisz: ${p.name}`); sfx.pickup();
+}
+// things to do with [E] that only exist on this computer: helping downed teammates, climbing watchtowers
+function localItems() {
+  const out = [];
+  for (const p of players) if (!p.local && p.down)
+    out.push({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: 2.2, hold: REVIVE_HOLD, label: () => `Reanimuj: ${p.name}`, active: () => p.down, use: () => reviveTeammate(p) });
+  for (const t of forts) {
+    if (PIECES[t.k].id !== 'tower' || Math.abs(t.x - yaw.position.x) > 4 || Math.abs(t.z - yaw.position.z) > 4) continue;
+    const top = t.y + PIECES[t.k].h, up = onTower(t);
+    out.push({ x: t.x, y: up ? top : yaw.position.y, z: t.z, r: 2.6, hold: up ? 0.4 : 0.8, label: () => up ? 'Zejdź z wieży' : 'Wejdź na wieżę', active: () => forts.includes(t),
+      use() {
+        if (up) { const a = t.r; placeOnGround(t.x + Math.sin(a) * 1.9, t.z + Math.cos(a) * 1.9); }
+        else { yaw.position.set(t.x, top, t.z); player.vy = 0; player.onGround = true; }
+        sfx.swap();
+      } });
+  }
+  return out;
+}
+function placeOnGround(x, z) { yaw.position.set(x, groundHeight(x, z), z); player.vy = 0; player.onGround = true; }
 function die() {
-  player.alive = false;
+  setBuild(false);
+  player.alive = false; player.down = false; player.healT = 0;
   game.deaths++;
   state = 'dead';
   mouseDown = rightDown = false;
@@ -3908,6 +4587,10 @@ function simulate(dt) {
     updateDirector(dt);
     updateTask(dt);
     updateSiege(dt);
+    updateDown(dt);
+    updateMutant(dt);
+    updateForts(dt);
+    updateBuild();
     updateGunHeat(dt);
     updateCaches(dt);
     updateGrenades(dt);
@@ -3926,6 +4609,8 @@ function render(dt) {
   updateParticles(dt);
   updateTracers(dt);
   updateLamps(dt);
+  updateBanditLights();
+  if (net.mode === 'client') updateClientSurvivor(dt);
   boomLight.intensity = Math.max(0, boomLight.intensity - dt * 400);
   const P = yaw.position;
   blinkT += dt;
@@ -3962,8 +4647,9 @@ if (DEBUG) window.__game = {
   get state() { return state; }, get task() { return task; }, pois, player, updateRespawns, players, zombies, settlements, game, inv, pickups, yaw, pitch, TOWER,
   fire, equip, pickWeapon, groundHeight, setNV, setSupp, nextTask, claimCamp, wakeZombie, makeNoise, setFlash,
   tp(x, z) { placePlayer({ x, z }); }, net, startHost,
+  step(sec) { for (let i = 0; i < sec / 0.05; i++) simulate(0.05); },   // run the simulation ahead without rendering
   join(code) { $('mpcode').value = code; startJoin(); },
-  play() { state = 'playing'; overlay.classList.add('hidden'); }, interactables, siege, fort,
+  play() { state = 'playing'; overlay.classList.add('hidden'); }, interactables, siege, forts, build, setBuild, tryBuild, placeCheck, mutantEv, spawnMutant, fortLevel, PIECES, spawnBandits, goDown, applyRevive, localItems, hurtPlayer, platformAt,
   setTask(type) { if (task && task.cancel) task.cancel(); task = TASKS[type](); task.type = type; },
 };
 </script>
