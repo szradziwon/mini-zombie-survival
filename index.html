@@ -89,6 +89,9 @@
   #supp.off { color: #777; }
   #med { font-size: 12px; margin-top: 3px; color: #7fe08a; letter-spacing: .05em; }
   #med.off { color: #777; }
+  #veh { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: none; text-align: center; font-size: 14px; white-space: nowrap; }
+  #veh small { color: #aaa; font-size: 11px; }
+  #veh .warn { color: #ff6040; }
   #damage { position: fixed; inset: 0; pointer-events: none; opacity: 0;
     background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(170,0,0,.85) 100%); }
 
@@ -172,6 +175,7 @@
     <div id="buildkeys">1–5 / KÓŁKO wybór · LPM postaw · R obróć · B wyjdź</div>
   </div>
   <div id="prompt"></div>
+  <div id="veh" class="panel"></div>
   <div id="holdbar"><div id="holdfill"></div></div>
   <div id="notice"></div>
   <div id="banner"></div>
@@ -411,7 +415,9 @@ scene.add(boomLight);
 
 // sky
 const sky = new THREE.Group(); scene.add(sky);
-const moon = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.MeshBasicMaterial({ color: 0xe6ecff, fog: false }));
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true });
+const moonMat = new THREE.MeshBasicMaterial({ color: 0xe6ecff, fog: false, transparent: true });
+const moon = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), moonMat);
 moon.position.copy(MOON_DIR).normalize().multiplyScalar(420);
 sky.add(moon);
 {
@@ -422,7 +428,7 @@ sky.add(moon);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  sky.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false })));
+  sky.add(new THREE.Points(g, starMat));
 }
 
 // ================================================================ procedural textures
@@ -1611,6 +1617,7 @@ function killZombie(zb, head, by = player.id) {
     spawnPickup(zb.x, zb.z, 'ammo');
     if (Math.random() < 0.3) spawnPickup(zb.x + 0.8, zb.z, 'health');
     if (Math.random() < 0.12) spawnPickup(zb.x - 0.8, zb.z, 'weapon', 2 + Math.floor(Math.random() * 3));
+    if (Math.random() < 0.2) spawnPickup(zb.x, zb.z + 0.8, 'fuel');
     return;
   }
   const chance = zb.type === 'brute' ? 1 : 0.2;
@@ -1712,7 +1719,7 @@ function senseCheck() {
         if (!zombieCanSee(p)) continue;
         const dx = p.pos.x - zb.x, dz = p.pos.z - zb.z, d = Math.hypot(dx, dz) || 0.01;
         if (d < 12 || (p.sprinting && d < 20)) { wakeZombie(zb, 0.3); break; }
-        if (d < (p.flash ? 70 : 40) + T && (dx * fx + dz * fz) / d > -0.2 && lineOfSight(zb.x, zy, zb.z, p.pos.x, p.pos.y + 1.2, p.pos.z)) { wakeZombie(zb, 0.4 + Math.random() * 0.4); break; }
+        if (d < ((p.flash ? 70 : 40) + T) * fogSense() && (dx * fx + dz * fz) / d > -0.2 && lineOfSight(zb.x, zy, zb.z, p.pos.x, p.pos.y + 1.2, p.pos.z)) { wakeZombie(zb, 0.4 + Math.random() * 0.4); break; }
       }
       continue;
     }
@@ -1724,11 +1731,12 @@ function senseCheck() {
       const facing = (dx * fx + dz * fz) / d;
       let los = null;
       const see = () => los ??= lineOfSight(zb.x, zy, zb.z, p.pos.x, p.pos.y + 1.2, p.pos.z);
-      if (d < 10 + T * 0.3 && facing > 0.55 && see()) { wakeZombie(zb, 0.3); break; }
+      const fs = fogSense();
+      if (d < (10 + T * 0.3) * fs && facing > 0.55 && see()) { wakeZombie(zb, 0.3); break; }
       if (!p.flash) continue;
       if (d < 9 + T * 0.3) { wakeZombie(zb, 0.2); break; }
-      if (d < 30 + T && facing > 0.2 && see()) { wakeZombie(zb, 0.3 + Math.random() * 0.3); break; }
-      if (d < 26 + T) {
+      if (d < (30 + T) * fs && facing > 0.2 && see()) { wakeZombie(zb, 0.3 + Math.random() * 0.3); break; }
+      if (d < (26 + T) * fs) {
         const ex = zb.x - p.eye.x, ey = zy - 0.3 - p.eye.y, ez = zb.z - p.eye.z, el = Math.hypot(ex, ey, ez);
         const cos = (ex * p.look.x + ey * p.look.y + ez * p.look.z) / el;
         if (cos > 0.9 && see()) { wakeZombie(zb, 0.25 + Math.random() * 0.3); break; }
@@ -1970,7 +1978,7 @@ function banditStep(zb, g, np, dt) {
   const dx = px - g.position.x, dz = pz - g.position.z, dist = Math.hypot(dx, dz) || 0.01;
   if ((zb.losT = (zb.losT || 0) - dt) <= 0) {
     zb.losT = 0.3;
-    zb.los = lineOfSight(g.position.x, g.position.y + 1.55, g.position.z, px, p.pos.y + 1.3, pz);
+    zb.los = dist < 75 * fogSense() && lineOfSight(g.position.x, g.position.y + 1.55, g.position.z, px, p.pos.y + 1.3, pz);
     if (zb.los) { zb.seenX = px; zb.seenZ = pz; }
   }
   let mx = 0, mz = 0, k = 1;
@@ -2015,7 +2023,7 @@ function banditStep(zb, g, np, dt) {
 function banditShoot(zb, g, p, dist) {
   const ry = g.rotation.y;
   const o = V(g.position.x + Math.sin(ry) * 0.6 + Math.cos(ry) * 0.2, g.position.y + 1.42, g.position.z + Math.cos(ry) * 0.6 - Math.sin(ry) * 0.2);
-  const acc = clamp(0.55 - dist * 0.009 + game.threat * 0.015, 0.1, 0.65) * (p.sprinting ? 0.55 : 1) * (zb.burst > 0 ? 0.8 : 1);
+  const acc = clamp(0.55 - dist * 0.009 + game.threat * 0.015, 0.1, 0.65) * (p.sprinting ? 0.55 : 1) * (zb.burst > 0 ? 0.8 : 1) * (1 - fog.k * 0.35);
   const hit = Math.random() < acc;
   const e = V(p.pos.x, p.pos.y + 1.2, p.pos.z);
   if (hit) { if (p.local) hurtPlayer(zb.dmg); else sendToPlayer(p.id, { t: 'hurt', d: zb.dmg }); }
@@ -2066,7 +2074,7 @@ function updateDirector(dt) {
   const targets = players.filter(p => p.alive);
   if (net.mode === 'client' || game.threat < 1 || !targets.length) return;
   if ((director.t -= dt) > 0) return;
-  director.t = Math.max(9, 50 - game.threat * 6) * (0.7 + Math.random() * 0.6) / Math.sqrt(targets.length);
+  director.t = Math.max(9, 50 - game.threat * 6) * (0.7 + Math.random() * 0.6) / Math.sqrt(targets.length) * (1 - fog.k * 0.35);
   const awake = zombies.filter(z => !z.dead && z.state !== 'idle').length;
   if (awake >= (4 + game.threat * 2) * Math.sqrt(targets.length)) return;
   const tp = targets[Math.floor(Math.random() * targets.length)];
@@ -2092,6 +2100,7 @@ const medMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.6,
 const crossMat = new THREE.MeshBasicMaterial({ color: 0xe02020 });
 const supplyMat = new THREE.MeshStandardMaterial({ color: 0x7a5a36, roughness: 0.9, emissive: 0x1a1006 });
 const supplyBand = new THREE.MeshBasicMaterial({ color: 0x40a0ff });
+const fuelMat = new THREE.MeshStandardMaterial({ color: 0xb02a18, roughness: 0.6, metalness: 0.3 });
 function spawnPickup(x, z, type, weapon = -1, permanent = false, id = null) {
   const g = new THREE.Group();
   let glowColor = 0xffcc33;
@@ -2107,6 +2116,10 @@ function spawnPickup(x, z, type, weapon = -1, permanent = false, id = null) {
     glowColor = 0x40a0ff;
     g.add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 0.45), supplyMat));
     g.add(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.08, 0.47), supplyBand));
+  } else if (type === 'fuel') {   // a jerrycan
+    glowColor = 0xff7030;
+    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.16), fuelMat));
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.05), MAT.black); h.position.y = 0.25; g.add(h);
   } else if (type === 'nv') {
     glowColor = 0x40ff60;
     g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.12), MAT.black));
@@ -2147,12 +2160,13 @@ function updateHeal(dt) {
   player.hp = Math.min(100, player.hp + MED_HP);
   notice(`+${MED_HP} zdrowia · apteczki: ${inv.med}/${MED_MAX}`); sfx.pickup();
 }
-const canTake = p => p.type === 'weapon' || p.type === 'supply' || (p.type === 'nv' ? !inv.nv : p.type === 'health' ? inv.med < MED_MAX :
+const canTake = p => p.type === 'weapon' || p.type === 'supply' || (p.type === 'nv' ? !inv.nv : p.type === 'health' ? inv.med < MED_MAX : p.type === 'fuel' ? inv.fuel < FUEL_MAX :
   WEAPONS.some((w, i) => inv.owned[i] && w.max !== Infinity && inv.reserve[i] < w.max));
 function applyPickup(type, weapon) {
   if (type === 'ammo') { giveAmmo(1); notice('+ amunicja'); sfx.pickup(); }
   else if (type === 'health') { inv.med = Math.min(MED_MAX, inv.med + 1); notice(`+ apteczka (${inv.med}/${MED_MAX}) — [C] użyj`); sfx.pickup(); }
   else if (type === 'supply') { teamStock(SUPPLY_CACHE, 0); notice(`+${SUPPLY_CACHE} materiały budowlane [B]`); sfx.weapon(); }
+  else if (type === 'fuel') { inv.fuel = Math.min(FUEL_MAX, inv.fuel + 1); notice(`+ kanister z paliwem (${inv.fuel}/${FUEL_MAX}) — zatankuj przy pojeździe [E]`); sfx.pickup(); }
   else if (type === 'nv') { inv.nv = true; notice('Znaleziono noktowizor!  [N] włącz'); sfx.weapon(); }
   else if (WEAPONS[weapon]) { pickWeapon(weapon); sfx.weapon(); }
 }
@@ -2208,6 +2222,7 @@ function placeSettlementLoot(s) {
   if (spots[1]) got.push(spawnPickup(spots[1].x, spots[1].z, 'ammo', -1, true));
   if (spots[2]) got.push(spawnPickup(spots[2].x, spots[2].z, 'health', -1, true));
   if (spots[3]) got.push(spawnPickup(spots[3].x, spots[3].z, 'ammo', -1, true));
+  if (Math.random() < 0.55) { const q = freeSpot(s.x, s.z, 3, Math.max(5, s.r - 2)); if (q) got.push(spawnPickup(q.x, q.z, 'fuel', -1, true)); }
   got.forEach(k => k.owner = s);
   s.lootCount = got.length;
 }
@@ -2324,11 +2339,11 @@ function explode(p, visual = false) {
 // ================================================================ player & inventory
 // start: baseball bat and a pistol with a little ammo; everything else (night vision too) must be found
 const START_WEAPONS = [0, 1];
-const inv = { owned: [], ammo: [], reserve: [], cur: 0, switchT: 0, nv: false, med: 1 };
+const inv = { owned: [], ammo: [], reserve: [], cur: 0, switchT: 0, nv: false, med: 1, fuel: 0 };
 function resetPlayer() {
   Object.assign(player, { hp: 100, alive: true, vy: 0, onGround: true, reloading: 0, fireCd: 0, flash: true, nv: false, supp: false, sprinting: false, carry: 0,
     kills: 0, headshots: 0, bob: 0, recoil: 0, hurt: 0, shake: 0, aimK: 0, healT: 0 });
-  inv.med = 1;
+  inv.med = 1; inv.fuel = 0;
   WEAPONS.forEach((w, i) => {
     const own = START_WEAPONS.includes(i);
     inv.owned[i] = own; inv.ammo[i] = w.mag; inv.reserve[i] = w.melee ? Infinity : own ? w.start : 0;
@@ -2395,8 +2410,7 @@ function setNV(on, quiet = false) {
   renderer.domElement.style.filter = on ? NV_FILTER : '';
   renderer.toneMappingExposure = on ? 4 : 1;
   hemiLight.intensity = on ? 2.4 : 0.7;
-  scene.fog.density = on ? 0.0095 : 0.0135;
-  scene.background.setHex(on ? 0x18212c : FOG_COLOR);
+  applyFogLook();
   nvEl.style.display = on ? 'block' : 'none';
   if (!quiet) on ? sfx.nvOn() : sfx.click();
 }
@@ -2567,6 +2581,7 @@ function fire() {
 
 function hurtPlayer(dmg) {
   if (!player.alive) return;
+  if (myVehicle()) dmg *= 0.6;   // the car's body takes some of it
   player.hp -= dmg;
   player.hurt = 1; player.shake = Math.max(player.shake, 0.25);
   sfx.hurt();
@@ -2589,8 +2604,9 @@ function updatePlayer(dt) {
   }
   updateHeal(dt);
   const healing = player.healT > 0;
-  const f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
-  const s = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const ride = myVehicle(), driving = ride && ride.seats[0] === player.id;   // W/S/A/D steer the car (see updateVehicles)
+  const f = ride ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const s = ride ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   const len = Math.hypot(f, s);
   const sprint = (keys.ShiftLeft || keys.ShiftRight) && f > 0 && !rightDown;
   const g0 = groundHeight(P.x, P.z);
@@ -2609,7 +2625,7 @@ function updatePlayer(dt) {
   }
   collide(P, PLAYER_R, P.y);   // low walls (sandbags) can be jumped over
   const gh = Math.max(groundHeight(P.x, P.z), forts.length ? platformAt(P.x, P.z, P.y) : -Infinity);
-  if (keys.Space && player.onGround && !wet) { player.vy = 7; player.onGround = false; }
+  if (keys.Space && player.onGround && !wet && !ride) { player.vy = 7; player.onGround = false; }
   if (player.onGround) {
     if (P.y - gh > 0.7) player.onGround = false;   // walked off a ledge
     else P.y = gh;
@@ -2619,6 +2635,7 @@ function updatePlayer(dt) {
     P.y += player.vy * dt;
     if (P.y <= gh) { P.y = gh; player.vy = 0; player.onGround = true; }
   }
+  if (ride) { const q = seatPos(ride, ride.seats.indexOf(player.id)); P.set(q.x, q.y, q.z); player.vy = 0; player.onGround = true; }
   // camp: slow regeneration
   if (game.camp && Math.hypot(P.x - game.camp.x, P.z - game.camp.z) < game.camp.r && player.hp < 100) player.hp = Math.min(100, player.hp + 4 * dt);
 
@@ -2628,7 +2645,7 @@ function updatePlayer(dt) {
   player.fireCd -= dt;
   const locked = document.pointerLockElement === renderer.domElement;
   if (build.on) { if (triggerQueued && locked && !mapOpen) placeBuild(); triggerQueued = false; }
-  else if (healing) triggerQueued = false;
+  else if (healing || driving) triggerQueued = false;
   else if (player.fireCd <= 0 && locked && !mapOpen && (w.auto ? mouseDown : triggerQueued)) { fire(); triggerQueued = false; }
   if (!mouseDown && player.fireCd > 0.25) triggerQueued = false;
   if (player.reloading > 0) {
@@ -2646,7 +2663,7 @@ function updatePlayer(dt) {
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
   const scoped = w.scope && k > 0.85;
   scopeEl.style.display = scoped ? 'block' : 'none';
-  gunHolder.visible = !scoped && !build.on && !healing;
+  gunHolder.visible = !scoped && !build.on && !healing && !driving;
   crossEl.style.opacity = Math.max(0, 1 - k * 2);
   dotEl.style.opacity = scoped ? 0 : 1;
 
@@ -3103,6 +3120,8 @@ function loseCamp() {
   if (st && st.g) scene.remove(st.g);
   const i = interactables.findIndex(it => it.kind === 'station');
   if (i >= 0) interactables.splice(i, 1);
+  if (net.mode !== 'client' && survivors.length) noticeAll('Ocaleni uciekli z utraconego obozu');
+  clearSurvivors();
   game.camp = null; game.campStation = null; siege.on = false;
 }
 // supply runs: a short trip near the camp, or (far) a long expedition with more crates, a tougher horde and a bigger haul
@@ -3176,13 +3195,133 @@ function supplyRun(far) {
     },
   };
 }
-function animateSurvivor(av, sp, ry, dt) {
+function animateSurvivor(av, sp, ry, dt, y = null) {
   const g = av.g;
-  g.position.y = groundHeight(g.position.x, g.position.z);
+  g.position.y = y ?? groundHeight(g.position.x, g.position.z);
   g.rotation.y = lerpAng(g.rotation.y, ry, Math.min(1, dt * 8));
   av.walk += dt * Math.min(sp, 8) * 1.6;
   const sw = Math.sin(av.walk) * Math.min(1, sp / 3) * 0.6;
   av.legL.rotation.x = sw; av.legR.rotation.x = -sw;
+}
+// ---- survivors in the camp: everyone rescued stays, guards the camp (from a free watchtower if there is one)
+// and brings materials from short scavenging trips. The host owns them; clients get copies with the zombie updates.
+const SV_MAX = 6, SV_RANGE = 36, SV_DMG = 34, SV_TRIP = 180;
+const SV_NAMES = ['Marek', 'Ania', 'Tomek', 'Kasia', 'Piotr', 'Ola', 'Bartek', 'Ewa', 'Janek', 'Zosia', 'Krzysiek', 'Magda'];
+const survivors = [];   // host: { id, name, x, z, y, hp, ry, av, cd, wx, wz, waitT, scanT, tower, up, tgt, shotT }
+const svCopies = new Map();   // client: id -> copy shown where the host says it is
+let nextSvId = 1, svTripT = SV_TRIP;
+const svCount = () => net.mode === 'client' ? svCopies.size : survivors.length;
+const svName = () => { const free = SV_NAMES.filter(n => !survivors.some(s => s.name === n)); return free.length ? free[Math.floor(Math.random() * free.length)] : 'Ocalały'; };
+const noticeAll = msg => players.forEach(p => reward(p, { msg }));
+const towerTop = t => t.y + PIECES[t.k].h;
+function joinCamp(av, name, x, z, hp = 100) {
+  av.mf.position.set(0.05, -0.08, -0.95);
+  survivors.push({ id: nextSvId++, name, x, z, y: groundHeight(x, z), hp, ry: av.g.rotation.y, av, cd: 1, wx: x, wz: z, waitT: 0, scanT: 0, tower: null, up: false, tgt: null, shotT: 0 });
+}
+function clearSurvivors() {
+  survivors.forEach(s => scene.remove(s.av.g)); survivors.length = 0; svTripT = SV_TRIP;
+  svCopies.forEach(c => scene.remove(c.av.g)); svCopies.clear();
+}
+function svTarget(s, ey) {
+  let best = null, bd = SV_RANGE * fogSense();
+  for (const zb of zombies) {
+    if (zb.dead || zb.state === 'idle' || !zb.g) continue;
+    const d = Math.hypot(zb.x - s.x, zb.z - s.z);
+    if (d >= bd || !lineOfSight(s.x, ey, s.z, zb.x, zb.g.position.y + 1.1 * (zb.scale || 1), zb.z)) continue;
+    best = zb; bd = d;
+  }
+  return best;
+}
+function svShoot(s, zb) {
+  const ry = s.av.g.rotation.y;
+  const o = V(s.x - Math.sin(ry) * 0.95, s.y + 1.42, s.z - Math.cos(ry) * 0.95);
+  const e = V(zb.x, zb.g.position.y + 1.1 * (zb.scale || 1), zb.z);
+  const d = Math.hypot(zb.x - s.x, zb.z - s.z);
+  if (Math.random() < clamp(0.88 - d * 0.011, 0.45, 0.85)) damageZombie(zb, SV_DMG, e.clone(), false, null);
+  else { e.x += (Math.random() - 0.5) * 2.5; e.y += (Math.random() - 0.3) * 1.2; e.z += (Math.random() - 0.5) * 2.5; }
+  s.av.flashT = 0.06; s.shotT = 0.12;
+  banditFx(o, e);
+  if (net.mode === 'host') broadcast({ t: 'bs', o: v3(o), e: v3(e) });
+  // a shot wakes what sleeps nearby (but doesn't call a horde like the players' gunfire)
+  for (const q of zombies) if (!q.dead && q.state === 'idle' && Math.abs(q.x - s.x) < 22 && Math.abs(q.z - s.z) < 22) wakeZombie(q, 0.3 + Math.random() * 0.5);
+}
+function updateSurvivors(dt) {
+  const camp = game.camp;
+  if (net.mode === 'client' || !camp || !survivors.length) return;
+  // every free watchtower near the camp gets a sentry
+  const towers = forts.filter(t => PIECES[t.k].id === 'tower' && Math.hypot(t.x - camp.x, t.z - camp.z) < camp.r + 20);
+  for (const s of survivors) if (s.tower && !forts.includes(s.tower)) { s.tower = null; s.up = false; }   // the tower fell
+  for (const t of towers) if (!survivors.some(s => s.tower === t)) { const s = survivors.find(q => !q.tower); if (s) s.tower = t; }
+  for (const s of [...survivors]) {
+    const g = s.av.g;
+    s.hp = Math.min(100, s.hp + dt * 0.8);
+    s.shotT -= dt;
+    if ((s.scanT -= dt) <= 0) { s.scanT = 0.3; s.tgt = svTarget(s, s.y + 1.5); }
+    if (s.tgt && s.tgt.dead) s.tgt = null;
+    let sp = 0;
+    if (s.tgt) {
+      s.ry = Math.atan2(-(s.tgt.x - s.x), -(s.tgt.z - s.z));
+      const diff = Math.atan2(Math.sin(s.ry - g.rotation.y), Math.cos(s.ry - g.rotation.y));
+      if ((s.cd -= dt) <= 0 && Math.abs(diff) < 0.3) { s.cd = 0.7 + Math.random() * 0.5; svShoot(s, s.tgt); }
+    } else if (!s.up) {
+      let tx = s.wx, tz = s.wz;
+      if (s.tower) { tx = s.tower.x; tz = s.tower.z; }
+      else if ((s.waitT -= dt) <= 0) {   // stroll around the camp
+        s.waitT = 6 + Math.random() * 10;
+        for (let i = 0; i < 10; i++) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * camp.r * 0.65, x = camp.x + Math.cos(a) * r, z = camp.z + Math.sin(a) * r;
+          if (isLand(x, z) && !pointInCollider(x, groundHeight(x, z) + 1, z)) { s.wx = tx = x; s.wz = tz = z; break; }
+        }
+      }
+      const dx = tx - s.x, dz = tz - s.z, d = Math.hypot(dx, dz);
+      if (s.tower && d < 1.9) { s.up = true; g.position.x = s.tower.x; g.position.z = s.tower.z; notice(`${s.name} wchodzi na wieżę`); }
+      else if (d > 0.6) {
+        sp = s.tower ? 3.2 : 1.6;
+        g.position.x += dx / d * sp * dt; g.position.z += dz / d * sp * dt;
+        collide(g.position, 0.35);
+        s.ry = Math.atan2(-dx, -dz);
+      }
+    }
+    animateSurvivor(s.av, sp, s.ry, dt, s.up ? towerTop(s.tower) : null);
+    s.av.mf.visible = (s.av.flashT -= dt) > 0;
+    s.x = g.position.x; s.z = g.position.z; s.y = g.position.y;
+    // zombies that reach them bite (nothing reaches the top of a tower)
+    if (!s.up) for (const zb of zombies) if (!zb.dead && zb.state === 'awake' && zb.type !== 'bandit' && Math.abs(zb.x - s.x) < 1.5 && Math.abs(zb.z - s.z) < 1.5) s.hp -= zb.dmg * 0.6 * dt;
+    if (s.hp <= 0) {
+      survivors.splice(survivors.indexOf(s), 1); scene.remove(g);
+      noticeAll(`${s.name} nie żyje — zombie dopadły ocalałego w obozie`);
+    }
+  }
+  if (survivors.length && (svTripT -= dt) <= 0) {
+    svTripT = SV_TRIP;
+    const m = survivors.length, r = Math.floor(survivors.length / 2);
+    teamStock(m, r);
+    noticeAll(`Ocaleni wrócili ze zbieractwa: +${m} materiałów` + (r ? `, +${r} zapasów obozu` : ''));
+  }
+}
+const svRows = () => survivors.map(s => [s.id, s.name, r2(s.x), r2(s.z), r2(s.y), r2(s.av.g.rotation.y), Math.round(s.hp), s.shotT > 0 ? 1 : 0]);
+function applySurvivors(l) {
+  if (!Array.isArray(l)) return;
+  const seen = new Set();
+  for (const [id, name, x, z, y, ry, hp, sh] of l) {
+    seen.add(id);
+    let c = svCopies.get(id);
+    if (!c) { c = { av: buildAvatar(name), x, z }; c.av.mf.position.set(0.05, -0.08, -0.95); c.av.g.position.set(x, y, z); svCopies.set(id, c); }
+    Object.assign(c, { tx: x, tz: z, ty: y, ry, hp });
+    if (sh) c.av.flashT = 0.06;
+  }
+  for (const [id, c] of svCopies) if (!seen.has(id)) { scene.remove(c.av.g); svCopies.delete(id); }
+}
+function updateSurvivorCopies(dt) {
+  for (const c of svCopies.values()) {
+    const g = c.av.g, dx = c.tx - g.position.x, dz = c.tz - g.position.z, d = Math.hypot(dx, dz);
+    let sp = 0;
+    if (d > 8) g.position.set(c.tx, c.ty, c.tz);
+    else if (d > 0.02) { sp = Math.min(d * 6, 6); const k = Math.min(1, sp * dt / d); g.position.x += dx * k; g.position.z += dz * k; }
+    c.x = g.position.x; c.z = g.position.z;
+    animateSurvivor(c.av, sp, c.ry, dt, c.ty > groundHeight(c.tx, c.tz) + 1 ? c.ty : null);
+    c.av.mf.visible = (c.av.flashT -= dt) > 0;
+  }
 }
 const TASKS = {
   meet() {
@@ -3291,18 +3430,19 @@ const TASKS = {
     if (!target) { const q = randomSpawnPoint(camp, 350, 600, 60); target = { x: q.x, z: q.z, h: groundHeight(q.x, q.z), r: 12, name: 'Leśna kryjówka', placed: [{ x: q.x, z: q.z, r: 1 }] }; }
     populateSettlement(target, 4 + game.threat * 2, game.threat);
     const sp = settlementSpot(target, 1, 2, Math.max(4, target.r - 4)) || { x: target.x + 3, z: target.z };
-    const sv = { x: sp.x, z: sp.z, hp: 100, stage: 'trapped', av: buildAvatar('Ocalały'), ry: Math.random() * 6 };
+    const name = svName();
+    const sv = { x: sp.x, z: sp.z, hp: 100, stage: 'trapped', name, av: buildAvatar(name), ry: Math.random() * 6 };
     sv.av.g.position.set(sv.x, groundHeight(sv.x, sv.z), sv.z); sv.av.g.rotation.y = sv.ry;
     interactables.push({ id: nextEntityId++, kind: 'survivor', x: sv.x, y: groundHeight(sv.x, sv.z), z: sv.z, r: 2.5, hold: 2,
-      label: () => 'Uwolnij ocalałego', active: () => sv.stage === 'trapped',
-      use(u) { sv.stage = 'follow'; makeNoise(sv.x, sv.z, 25); reward(u, { msg: 'Ocalały idzie za wami — doprowadźcie go do obozu', snd: 1 }); } });
+      label: () => `Uwolnij ocalałego (${name})`, active: () => sv.stage === 'trapped',
+      use(u) { sv.stage = 'follow'; makeNoise(sv.x, sv.z, 25); reward(u, { msg: `${name} idzie za wami — doprowadźcie ocalałego do obozu`, snd: 1 }); } });
     const leader = () => { let best = null, bd = 45; for (const p of alivePlayers()) { const d = Math.hypot(p.pos.x - sv.x, p.pos.z - sv.z); if (d < bd) { bd = d; best = p; } } return best; };
     const t = {
       title: 'Ratunek ocalałego',
-      desc: () => sv.stage === 'trapped' ? `W miejscu ${target.name} ukrywa się ocalały, otoczony przez zombie. Dotrzyj do niego i go uwolnij [E].`
-        : `Doprowadź ocalałego do obozu (${camp.name}). Idzie za najbliższym z was — chrońcie go, zombie mogą go zabić.`,
+      desc: () => sv.stage === 'trapped' ? `W miejscu ${target.name} ukrywa się ocalały (${name}), otoczony przez zombie. Dotrzyj do niego i go uwolnij [E]. Uratowany zostanie w obozie — będzie go bronić i zbierać materiały.`
+        : `Doprowadź ocalałego (${name}) do obozu (${camp.name}). Idzie za najbliższym z was — chrońcie go, zombie mogą go zabić.`,
       progress: () => sv.stage === 'trapped' ? `${Math.round(dist2D(sv, camp))} m od obozu` : `Ocalały: ${Math.ceil(Math.max(0, sv.hp))}% zdrowia · do obozu ${Math.round(dist2D(sv, camp))} m`,
-      markers: () => [{ x: sv.x, z: sv.z, color: '#60ff80', beam: sv.stage === 'trapped' ? 0x60ff80 : 0, label: 'Ocalały', sv: true }]
+      markers: () => [{ x: sv.x, z: sv.z, color: '#60ff80', beam: sv.stage === 'trapped' ? 0x60ff80 : 0, label: name, sv: true }]
         .concat(sv.stage === 'follow' ? [{ x: camp.x, z: camp.z, color: '#60ff80', beam: 0x60ff80, label: 'Obóz' }] : []),
       update(dt) {
         if (sv.stage !== 'follow') return false;
@@ -3326,10 +3466,11 @@ const TASKS = {
       },
       cancel() { sv.stage = 'gone'; scene.remove(sv.av.g); },
       done() {
-        scene.remove(sv.av.g);
+        const joins = survivors.length < SV_MAX;
+        if (joins) joinCamp(sv.av, name, sv.x, sv.z, Math.max(30, sv.hp)); else scene.remove(sv.av.g);
         spawnPickup(camp.x + 1.5, camp.z, 'health');
         teamStock(4, 3);
-        return 'Ocalały w obozie: +4 materiały, +3 zapasy obozu, apteczka';
+        return (joins ? `${name} zostaje w obozie — będzie go bronić i zbierać materiały` : 'Obóz jest pełny — ocalały idzie dalej sam') + ' · +4 materiały, +3 zapasy obozu, apteczka';
       },
     };
     return t;
@@ -3580,14 +3721,14 @@ function updateHUD(dt) {
     $('taskprog').textContent = task && !task.finished ? task.progress() : '';
     $('taskev').textContent = mutantText();
     if (build.on) { renderBuildBar(); $('buildmat').textContent = `materiały: ${game.supplies}`; }
-    $('stats').textContent = `Zagrożenie: ${game.threat} · zabite: ${player.kills} · zgony: ${game.deaths}` + (game.camp ? ` · obóz: ${game.camp.name}` : '') + `\nMateriały [B]: ${game.supplies}` + (game.camp ? ` · zapasy obozu: ${game.rations} · umocnienia: ${campPieces()}` : '')
+    $('stats').textContent = `Zagrożenie: ${game.threat} · zabite: ${player.kills} · zgony: ${game.deaths}` + (fog.k > 0.3 ? ' · MGŁA' : '') + (game.camp ? ` · obóz: ${game.camp.name}` : '') + `\nMateriały [B]: ${game.supplies}` + (game.camp ? ` · zapasy obozu: ${game.rations} · umocnienia: ${campPieces()} · ocaleni: ${svCount()}/${SV_MAX}` : '')
       + (siege.on && game.camp && (net.mode === 'client' || siege.grace <= 0) ? `\nOBÓZ ${Math.max(0, Math.round(siege.hp))}% · obrońcy ${siege.def}/${siege.need}${siege.def < siege.need ? ' — ZA MAŁO!' : ''}` : '')
       + (net.mode !== 'solo' ? `
 CO-OP ${net.code ? 'kod: ' + net.code : '(łączenie...)'} · graczy: ${players.length}/${MAX_PLAYERS}`
         + (net.mode === 'host' ? (net.public ? ' · w lobby' : ' · prywatna') : '')
         + (net.mode === 'client' ? ` · ping ${net.rtt} ms` + (net.kind === 'relay' ? ' (przez TURN)' : net.kind === 'direct' ? ' (bezpośrednio)' : '') : '') : '');
     const md = $('med');
-    md.textContent = `APTECZKI [C]: ${inv.med}/${MED_MAX}`; md.className = inv.med > 0 ? '' : 'off';
+    md.textContent = `APTECZKI [C]: ${inv.med}/${MED_MAX}` + (inv.fuel ? ` · KANISTRY: ${inv.fuel}/${FUEL_MAX}` : ''); md.className = inv.med > 0 || inv.fuel > 0 ? '' : 'off';
     const fl = $('flash');
     fl.textContent = player.flash ? 'LATARKA [F]: wł. — zombie widzą światło' : player.nv ? 'NOKTOWIZOR [N]: wł. — nie świecisz' : (inv.nv ? 'BEZ ŚWIATŁA — [F] latarka · [N] noktowizor' : 'BEZ ŚWIATŁA — [F] latarka');
     fl.className = player.flash || player.nv ? '' : 'off';
@@ -3617,10 +3758,17 @@ CO-OP ${net.code ? 'kod: ' + net.code : '(łączenie...)'} · graczy: ${players.
   } else if (player.healT > 0) {
     promptEl.style.display = 'block'; promptEl.textContent = 'Opatrujesz się...';
     holdbarEl.style.display = 'block'; holdfillEl.style.width = ((1 - player.healT / MED_T) * 100) + '%';
-  } else if (curInteract) {
+  } else if (curInteract && !curInteract.quiet) {
     promptEl.style.display = 'block'; promptEl.textContent = `[E] ${curInteract.label(player)}`;
     holdbarEl.style.display = holdT > 0 ? 'block' : 'none'; holdfillEl.style.width = (holdT / curInteract.hold * 100) + '%';
   } else { promptEl.style.display = 'none'; holdbarEl.style.display = 'none'; }
+  const rv = myVehicle(), vEl = $('veh');
+  if (rv) {
+    const T = VTYPES[rv.k], drv = rv.seats[0] === player.id, fp = Math.round(rv.fuel / T.tank * 100), hp = Math.round(rv.hp / T.hp * 100);
+    vEl.style.display = 'block';
+    vEl.innerHTML = `<b>${T.name.toUpperCase()}</b> · ${Math.round(Math.abs(rv.sp) * 3.6)} km/h · <span class="${fp < 15 ? 'warn' : ''}">paliwo ${fp}%</span> · <span class="${hp < 30 ? 'warn' : ''}">stan ${hp}%</span><br><small>`
+      + (drv ? 'W/S gaz/hamulec · A/D skręt · SPACJA ręczny · E wysiądź' : 'pasażer — możesz strzelać · E wysiądź') + '</small>';
+  } else vEl.style.display = 'none';
   hitmarkerT -= dt;
   hitmarkerEl.style.opacity = hitmarkerT > 0 ? 1 : 0;
   if ((noticeT -= dt) <= 0) noticeEl.style.opacity = 0;
@@ -3659,7 +3807,7 @@ function drawRadar() {
   for (const p of pickups) {
     if (Math.abs(p.g.position.x - px) > range || Math.abs(p.g.position.z - pz) > range) continue;
     const [x, y] = to(p.g.position.x, p.g.position.z);
-    radar.fillStyle = p.type === 'weapon' ? '#ffcc33' : p.type === 'nv' ? '#40ff60' : p.type === 'supply' ? '#40a0ff' : p.type === 'ammo' ? '#c8b040' : '#40e060';
+    radar.fillStyle = p.type === 'weapon' ? '#ffcc33' : p.type === 'nv' ? '#40ff60' : p.type === 'supply' ? '#40a0ff' : p.type === 'fuel' ? '#ff7030' : p.type === 'ammo' ? '#c8b040' : '#40e060';
     const s = p.type === 'weapon' || p.type === 'nv' || p.type === 'supply' ? 3 : 2; radar.fillRect(x - s, y - s, s * 2, s * 2);
   }
   for (const zb of zombies) {
@@ -3667,6 +3815,16 @@ function drawRadar() {
     const [x, y] = to(zb.x, zb.z);
     radar.fillStyle = zb.type === 'bandit' ? '#e8e8e8' : zb.type === 'mutant' ? '#c040ff' : zb.type === 'brute' ? '#ff8a00' : zb.type === 'runner' ? '#ffd21a' : '#ff3020';
     radar.beginPath(); radar.arc(x, y, zb.type === 'mutant' ? 6 : zb.type === 'brute' ? 4 : 2.5, 0, 7); radar.fill();
+  }
+  for (const v of vehicles) {
+    if (Math.abs(v.x - px) > range || Math.abs(v.z - pz) > range) continue;
+    const [x, y] = to(v.x, v.z);
+    radar.fillStyle = v.hp > 0 ? '#c8d0d8' : '#666'; radar.fillRect(x - 3, y - 3, 6, 6);
+  }
+  for (const s of net.mode === 'client' ? svCopies.values() : survivors) {
+    if (Math.abs(s.x - px) > range || Math.abs(s.z - pz) > range) continue;
+    const [x, y] = to(s.x, s.z);
+    radar.fillStyle = '#60ff80'; radar.beginPath(); radar.arc(x, y, 3, 0, 7); radar.fill();
   }
   for (const m of taskMarkers()) {
     let [x, y] = to(m.x, m.z);
@@ -3760,6 +3918,7 @@ function drawMap() {
     c.beginPath(); c.moveTo(x, y - 5); c.lineTo(x + 5, y); c.lineTo(x, y + 5); c.lineTo(x - 5, y); c.fill();
     c.fillStyle = '#ddd'; c.fillText(p.name, x, y + 15);
   }
+  for (const v of vehicles) { const [x, y] = to(v.x, v.z); c.fillStyle = v.hp > 0 ? '#c8d0d8' : '#666'; c.fillRect(x - 2.5, y - 2.5, 5, 5); }
   c.font = '600 12px Segoe UI';
   {
     const [x, y] = to(TOWER.x, TOWER.z);
@@ -3810,13 +3969,14 @@ function showOverlay(kind) {
         <tr><td>X</td><td>tłumik (ciszej, słabiej)</td></tr>
         <tr><td>E (przytrzymaj)</td><td>interakcja</td></tr>
         <tr><td>C</td><td>apteczka (+50 zdrowia, nosisz do 3)</td></tr>
+        <tr><td>E przy aucie</td><td>wsiądź / wysiądź · W/S gaz, A/D skręt, SPACJA ręczny</td></tr>
         <tr><td>B</td><td>tryb budowy: worki, zasieki, palisada, reflektor, wieża</td></tr>
         <tr><td>M</td><td>mapa</td></tr>
         <tr><td>ESC</td><td>pauza</td></tr>
       </table>
       <p style="color:#999;font-size:13px;margin:-10px 0 22px;line-height:1.5">Zombie patrolują osady i lasy, ale nie reagują, dopóki nie podejdziesz bardzo blisko, nie staniesz im przed oczami albo nie poświecisz latarką. Zaczynasz z kijem baseballowym i pistoletem z dwoma zapasowymi magazynkami. Amunicję i resztę broni znajdziesz w osadach i lasach, a noktowizor, który pozwala widzieć bez świecenia, w bazach wojskowych.
       Strzały budzą wszystko w promieniu kilkudziesięciu metrów, a długa strzelanina ściąga hordę z lasu — tłumik i kij jej nie wywołują. W lasach kryją się leśniczówki, obozy, blokady, cmentarze i opuszczone posterunki z zombie i łupem.<br>
-      Każde wykonane zadanie podnosi poziom zagrożenia. W co-op (do 8 graczy) horda bez przerwy naciera na obóz — część drużyny musi go pilnować, a z każdym poziomem zagrożenia potrzeba więcej obrońców. Materiały z wypraw i niebieskich zrzutów w lesie wydajecie w trybie budowy [B]: wybieracie element (worki z piaskiem, zasieki, palisada, reflektor, wieża strażnicza) i stawiacie go segment po segmencie, gdzie chcecie — ale zombie potrafią je rozbić. Skrzynia z amunicją w obozie ma ograniczone zapasy, a nowe przynoszą tylko wyprawy. Kolejne zadania są losowe — wyprawy po zapasy, obrona obozu, obóz bandytów, ratunek ocalałego, zrzut z powietrza — a co czwarte wysyła was daleko od obozu po większy łup, a w okolicy regularnie pojawia się mutant. Gdy obóz padnie, jego fortyfikacje przepadają i trzeba zająć inną osadę.<br>
+      Każde wykonane zadanie podnosi poziom zagrożenia. W co-op (do 8 graczy) horda bez przerwy naciera na obóz — część drużyny musi go pilnować, a z każdym poziomem zagrożenia potrzeba więcej obrońców. Materiały z wypraw i niebieskich zrzutów w lesie wydajecie w trybie budowy [B]: wybieracie element (worki z piaskiem, zasieki, palisada, reflektor, wieża strażnicza) i stawiacie go segment po segmencie, gdzie chcecie — ale zombie potrafią je rozbić. Skrzynia z amunicją w obozie ma ograniczone zapasy, a nowe przynoszą tylko wyprawy. Kolejne zadania są losowe — wyprawy po zapasy, obrona obozu, obóz bandytów, ratunek ocalałego (uratowani zostają w obozie: bronią go, pilnują wież strażniczych i przynoszą materiały), zrzut z powietrza — a co czwarte wysyła was daleko od obozu po większy łup, a w okolicy regularnie pojawia się mutant. Gdy obóz padnie, jego fortyfikacje przepadają i trzeba zająć inną osadę. W wioskach stoją porzucone pikapy i quady z resztką paliwa — kanistry znajdziecie w osadach i przy bandytach, a materiałami naprawicie rozbite auto; silnik budzi zombie w okolicy. Co jakiś czas nadciąga gęsta mgła: widzicie mniej, ale zombie i bandyci też.<br>
       Po lasach krążą też uzbrojeni bandyci w grupach do czterech osób — wypatrzą cię z daleka i strzelają, a ich strzały budzą zombie. W co-op gracz z zerowym zdrowiem jest najpierw powalony: drużyna ma 45 s, żeby go podnieść (przytrzymaj E przy nim).<br>
       Po śmierci odradzasz się w losowym miejscu (a gdy masz obóz, w jego okolicy). Broń zostaje, połowa amunicji przepada.</p>
 `;
@@ -3948,6 +4108,7 @@ function updateRemotes(dt) {
     av.walk += dt * Math.min(sp, 8) * 1.6;
     const sw = Math.sin(av.walk) * Math.min(1, sp / 3) * 0.6;
     av.legL.rotation.x = sw; av.legR.rotation.x = -sw;
+    av.legL.visible = av.legR.visible = !vehicles.some(v => v.seats.includes(p.id));   // sitting in a car
     av.gun.scale.z = GUN_LEN[p.w] / 0.7;
     av.gun.position.z = -0.25 - GUN_LEN[p.w] / 2;
     av.mf.position.set(0.05, -0.08, -0.3 - GUN_LEN[p.w]);
@@ -4024,7 +4185,7 @@ function addPickups(l) {
 function worldState(p) {
   return { t: 'world',
     camp: game.camp ? [settlements.indexOf(game.camp), r2(game.campStation.x), r2(game.campStation.z)] : null,
-    su: game.supplies, ra: game.rations,
+    su: game.supplies, ra: game.rations, fg: [r2(fog.k), r2(fog.target)],
     sc: settlements.map((s, i) => s.cleared ? i : -1).filter(i => i >= 0),
     pc: pois.map((q, i) => q.cleared ? i : -1).filter(i => i >= 0),
     sg: siege.on && siege.grace <= 0 ? [Math.round(siege.hp), siege.need, siege.def] : null,
@@ -4038,6 +4199,7 @@ function applyWorld(d) {
   if (game.camp && (!d.camp || settlements[d.camp[0]] !== game.camp)) loseCamp();
   if (d.camp && settlements[d.camp[0]] && game.camp !== settlements[d.camp[0]]) claimCamp(settlements[d.camp[0]], { x: d.camp[1], z: d.camp[2] });
   game.supplies = d.su || 0; game.rations = d.ra || 0;
+  if (Array.isArray(d.fg)) { fog.target = +d.fg[1] || 0; if (Math.abs(fog.k - d.fg[0]) > 0.15) fog.k = +d.fg[0] || 0; }
   siege.on = !!d.sg; if (d.sg) [siege.hp, siege.need, siege.def] = d.sg;
   for (const i of d.sc || []) if (settlements[i]) { settlements[i].cleared = true; settlements[i].fire.on = true; }
   const pc = new Set(d.pc || []);
@@ -4069,7 +4231,7 @@ function zombieSnapshot(p) {
     const st = zb.dead ? 3 : zb.state === 'awake' ? (zb.lunge > 0 ? 6 : 2) : zb.state === 'waking' ? 1 : 0;
     l.push(zb.id, r2(zb.x), r2(zb.z), r2(zb.g ? zb.g.rotation.y : zb.facing), st, ZTYPE.indexOf(zb.type), r2(zb.scale));
   }
-  return { t: 'z', l };
+  return { t: 'z', l, sv: svRows(), vh: vehRows() };
 }
 function broadcast(msg, except = null) { for (const c of net.conns.values()) if (c !== except) sendTo(c, msg); }
 function taskState() {
@@ -4118,6 +4280,14 @@ function hostReceive(conn, d) {
   } else if (d.t === 'build') {
     const p = players.find(q => q.id === conn.pid);
     if (p) tryBuild(p, d.k | 0, +d.x || 0, +d.z || 0, +d.r || 0);
+  } else if (d.t === 've' || d.t === 'vx' || d.t === 'vd' || d.t === 'vf' || d.t === 'vr') {
+    const p = players.find(q => q.id === conn.pid), v = vehicles.find(q => q.id === d.id);
+    if (d.t === 'vx') vehExit(conn.pid);
+    else if (!v || !p) return;
+    else if (d.t === 've') { if (p.alive && Math.hypot(v.x - p.pos.x, v.z - p.pos.z) < 8) vehEnter(p, v); }
+    else if (d.t === 'vd') { if (v.seats[0] === conn.pid) { v.net = { x: +d.x || 0, z: +d.z || 0, ry: +d.ry || 0, sp: clamp(+d.sp || 0, -30, 30), thr: d.th | 0, at: performance.now() }; v.fuel = clamp(+d.fu || 0, 0, VTYPES[v.k].tank); v.hp = clamp(+d.hp || 0, 0, VTYPES[v.k].hp); } }
+    else if (d.t === 'vf') v.fuel = Math.min(VTYPES[v.k].tank, v.fuel + FUEL_CAN);
+    else if (d.t === 'vr') vehRepair(p, v);
   } else if (d.t === 'use') {
     const it = interactables.find(q => q.id === d.id), p = players.find(q => q.id === conn.pid);
     if (it && p && p.alive && it.active() && Math.hypot(it.x - p.pos.x, it.z - p.pos.z) < it.r + 3) { it.use(p); sendWorldAll(); }
@@ -4140,7 +4310,7 @@ function clientReceive(d) {
   else if (d.t === 'leave') { const p = players.find(q => q.id === d.id); if (p) notice(`${p.name} opuścił grę`); removeRemote(d.id); }
   else if (d.t === 's') onState(d);
   else if (d.t === 'task') applyTaskState(d);
-  else if (d.t === 'z') { if (state !== 'menu') applyZombies(d.l); }
+  else if (d.t === 'z') { if (state !== 'menu') { applyZombies(d.l); applySurvivors(d.sv); applyVehicles(d.vh); } }
   else if (d.t === 'hurt') hurtPlayer(+d.d || 0);
   else if (d.t === 'kill') { player.kills++; if (d.h) player.headshots++; }
   else if (d.t === 'shot' || d.t === 'gl') playRemoteFx(d);
@@ -4172,7 +4342,7 @@ function applyTaskState(d) {
   if (fk !== clientFlareKey) { if (clientFlare) clientFlare.remove(); clientFlare = fm ? makeFlare(fm.x, fm.z) : null; clientFlareKey = fk; }
   // the survivor (rescue task) lives in the host's world: show a copy that walks to where the host says it is
   const sm = t && !t.fin ? t.m.find(m => m.s) : null;
-  if (sm && !clientSv) { clientSv = { av: buildAvatar('Ocalały'), tx: sm.x, tz: sm.z, ry: 0 }; clientSv.av.g.position.set(sm.x, groundHeight(sm.x, sm.z), sm.z); }
+  if (sm && !clientSv) { clientSv = { av: buildAvatar(sm.label), tx: sm.x, tz: sm.z, ry: 0 }; clientSv.av.g.position.set(sm.x, groundHeight(sm.x, sm.z), sm.z); }
   if (sm) { clientSv.tx = sm.x; clientSv.tz = sm.z; }
   else if (clientSv) { scene.remove(clientSv.av.g); clientSv = null; }
   if (!t) { task = null; return; }
@@ -4438,11 +4608,379 @@ function updateNet(dt) {
   }
 }
 
+// ================================================================ weather (fog)
+// Every few minutes thick fog may roll in for a while. You see ~30 m, but so do they: zombies and bandits spot you
+// from half the distance, bandits miss more, and engines are heard less far. The fog also hides hordes coming at you.
+// The host decides; clients ease towards what it says.
+const fog = { k: 0, target: 0, t: 150 + Math.random() * 120, holdT: 0 };
+const fogSense = () => 1 - fog.k * 0.5;
+const _fogA = new THREE.Color(), _fogB = new THREE.Color();
+function updateWeather(dt) {
+  if (net.mode !== 'client' && (fog.t -= dt) <= 0) {
+    if (fog.target > 0) { fog.target = 0; fog.t = 240 + Math.random() * 240; announceWeather(false); }
+    else if (Math.random() < 0.55) { fog.target = 0.75 + Math.random() * 0.25; fog.t = 120 + Math.random() * 120; announceWeather(true); }
+    else fog.t = 120 + Math.random() * 120;
+  }
+  const d = fog.target - fog.k;
+  fog.k += Math.sign(d) * Math.min(Math.abs(d), dt / 45);   // ~45 s to roll in or clear
+}
+function announceWeather(on) {
+  const msg = on ? 'Nadciąga gęsta mgła — widać na kilkadziesiąt metrów, ale zombie też widzą gorzej' : 'Mgła się rozwiewa';
+  notice(msg);
+  players.forEach(p => { if (!p.local) sendToPlayer(p.id, { t: 'reward', msg }); });
+}
+function applyFogLook() {
+  const k = fog.k, nv = player.nv;
+  scene.fog.density = (nv ? 0.0095 : 0.0135) * (1 + k * 3.4);
+  _fogA.setHex(nv ? 0x18212c : FOG_COLOR); _fogB.setHex(nv ? 0x52645a : 0x3a4350);
+  scene.fog.color.copy(_fogA).lerp(_fogB, k);
+  scene.background.copy(scene.fog.color);
+  starMat.opacity = 1 - k; moonMat.opacity = 1 - k * 0.9;
+  moonLight.intensity = 0.85 * (1 - k * 0.45);
+}
+
+// ================================================================ vehicles
+// Abandoned pickups and quads stand in villages with a little fuel. [E] gets in (the first one in drives): W/S gas and brake,
+// A/D steer, SPACE handbrake. Engines are loud (zombies wake up); running zombies over hurts them and the car.
+// Fuel cans (carry up to 2) fill a tank, materials fix a damaged car. Co-op: the driver simulates the car and sends it
+// to the host; the host keeps the seats and shares every car with everyone.
+const VTYPES = [
+  { id: 'pickup', name: 'Pikap', seats: 4, vmax: 24, acc: 8, turn: 1.5, hp: 400, tank: 100, use: 0.02, len: 4.6, wid: 2.0,
+    seat: [[-0.45, 0.15, 0.05], [0.45, 0.15, 0.05], [-0.5, 1.6, 0.5], [0.5, 1.6, 0.5]] },
+  { id: 'quad', name: 'Quad', seats: 2, vmax: 26, acc: 11, turn: 2.2, hp: 220, tank: 60, use: 0.014, len: 2.3, wid: 1.3,
+    seat: [[0, 0.15, 0.3], [0, 0.75, 0.4]] },
+];
+const FUEL_MAX = 2, FUEL_CAN = 40, REPAIR_COST = 2;
+const VCOLORS = [0x5a6b3a, 0x7a2a22, 0x2f4a66, 0x8a8a80, 0x3a3a3a, 0x9a7a2a];
+const vMats = VCOLORS.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, metalness: 0.3 }));
+const tireMat = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.95 });
+const VG = {
+  pWheel: new THREE.CylinderGeometry(0.42, 0.42, 0.3, 12).rotateZ(Math.PI / 2),
+  qWheel: new THREE.CylinderGeometry(0.33, 0.33, 0.32, 12).rotateZ(Math.PI / 2),
+};
+const vehicles = [];
+let leftVeh = null;   // the car we just got out of: ignore the host's older seat lists for a moment
+function makeVehicle(k, x, z, ry, col, id = null) {
+  const T = VTYPES[k], m = vMats[col % vMats.length], g = new THREE.Group(), wheels = [], heads = [], tails = [];
+  const add = (geo, mat, px, py, pz) => { const o = new THREE.Mesh(geo, mat); o.position.set(px, py, pz); g.add(o); return o; };
+  const lamp = (list, color, s, px, py, pz) => { const o = new THREE.Sprite(glowMat(color)); o.scale.setScalar(s); o.position.set(px, py, pz); o.visible = false; g.add(o); list.push(o); };
+  if (T.id === 'pickup') {
+    add(new THREE.BoxGeometry(2.0, 0.55, 4.6), m, 0, 0.78, 0);
+    add(new THREE.BoxGeometry(1.9, 0.85, 1.8), m, 0, 1.48, 0.2);
+    add(new THREE.BoxGeometry(1.92, 0.48, 1.5), glassMat, 0, 1.58, 0.2);
+    add(new THREE.BoxGeometry(0.1, 0.45, 1.5), m, -0.95, 1.28, 1.75);
+    add(new THREE.BoxGeometry(0.1, 0.45, 1.5), m, 0.95, 1.28, 1.75);
+    add(new THREE.BoxGeometry(2.0, 0.45, 0.1), m, 0, 1.28, 2.25);
+    for (const [wx, wz] of [[-1.0, -1.5], [1.0, -1.5], [-1.0, 1.5], [1.0, 1.5]]) wheels.push(add(VG.pWheel, tireMat, wx, 0.42, wz));
+    lamp(heads, 0xfff1d6, 0.6, -0.7, 0.85, -2.32); lamp(heads, 0xfff1d6, 0.6, 0.7, 0.85, -2.32);
+    lamp(tails, 0xff2010, 0.35, -0.8, 0.9, 2.32); lamp(tails, 0xff2010, 0.35, 0.8, 0.9, 2.32);
+  } else {
+    add(new THREE.BoxGeometry(1.0, 0.35, 1.8), m, 0, 0.62, 0);
+    add(new THREE.BoxGeometry(1.25, 0.08, 0.6), m, 0, 0.82, -0.7);
+    add(new THREE.BoxGeometry(1.25, 0.08, 0.6), m, 0, 0.82, 0.7);
+    add(new THREE.BoxGeometry(0.5, 0.16, 0.85), tireMat, 0, 0.88, 0.3);
+    add(new THREE.BoxGeometry(0.06, 0.42, 0.06), MAT.black, 0, 0.98, -0.5);
+    add(new THREE.BoxGeometry(0.85, 0.06, 0.06), MAT.black, 0, 1.2, -0.5);
+    for (const [wx, wz] of [[-0.62, -0.7], [0.62, -0.7], [-0.62, 0.7], [0.62, 0.7]]) wheels.push(add(VG.qWheel, tireMat, wx, 0.33, wz));
+    lamp(heads, 0xfff1d6, 0.55, 0, 0.78, -0.95);
+    lamp(tails, 0xff2010, 0.3, 0, 0.75, 0.92);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  scene.add(g);
+  const v = { id: id ?? nextEntityId++, k, col, x, z, y: 0, ry, pitch: 0, roll: 0, sp: 0, steer: 0, thr: 0, fuel: T.tank * 0.3, hp: T.hp,
+    seats: Array(T.seats).fill(null), g, wheels, heads, tails, cols: null, spin: 0, net: null, sendT: 0, noiseT: 0, smokeT: 0 };
+  vehicles.push(v); vehPose(v);
+  return v;
+}
+function clearVehicles() {
+  for (const v of vehicles) { scene.remove(v.g); vehColliders(v, false); }
+  vehicles.length = 0; leftVeh = null;
+}
+// height, pitch and roll from the ground under the wheels
+function vehPose(v) {
+  const T = VTYPES[v.k], c = Math.cos(v.ry), s = Math.sin(v.ry), hl = T.len * 0.4, hw = T.wid * 0.45;
+  const hf = groundHeight(v.x - s * hl, v.z - c * hl), hb = groundHeight(v.x + s * hl, v.z + c * hl);
+  const hr = groundHeight(v.x + c * hw, v.z - s * hw), hL = groundHeight(v.x - c * hw, v.z + s * hw);
+  v.y = Math.max((hf + hb) / 2, (hr + hL) / 2, WATER - 0.6);
+  v.pitch = Math.atan2(hf - hb, hl * 2); v.roll = Math.atan2(hr - hL, hw * 2);
+  v.g.position.set(v.x, v.y, v.z);
+  v.g.rotation.set(v.pitch, v.ry, v.roll, 'YXZ');
+}
+// a parked car is a few boxes along its length (a moving one has none, so it doesn't hit itself)
+function vehColliders(v, on) {
+  if (on === !!v.cols) return;
+  if (!on) { v.cols.forEach(removeCollider); v.cols = null; return; }
+  const T = VTYPES[v.k], c = Math.cos(v.ry), s = Math.sin(v.ry), n = Math.max(1, Math.round(T.len / T.wid)), w = T.wid * 0.9;
+  v.cols = [];
+  for (let i = 0; i < n; i++) {
+    const off = (i + 0.5) / n * T.len - T.len / 2;
+    v.cols.push(addCollider(v.x + s * off, v.z + c * off, w, w, v.y, v.y + (T.id === 'pickup' ? 1.9 : 1.2)));
+  }
+}
+function seatPos(v, i) {
+  const T = VTYPES[v.k], [sx, sz, sy] = T.seat[i] || T.seat[0], c = Math.cos(v.ry), s = Math.sin(v.ry);
+  return { x: v.x + sx * c + sz * s, y: v.y + sy, z: v.z - sx * s + sz * c };
+}
+function myVehicle() {
+  for (const v of vehicles) if (v.seats.includes(player.id) && !(leftVeh && leftVeh.id === v.id && performance.now() < leftVeh.until)) return v;
+  return null;
+}
+function vehDamage(v, n, mine) {
+  if (v.hp <= 0) return;
+  v.hp = Math.max(0, v.hp - n);
+  if (v.hp <= 0) { v.sp *= 0.3; if (mine) { notice(`${VTYPES[v.k].name} rozbity — napraw go materiałami albo idź pieszo`); sfx.alarm(); } }
+}
+function vehStep(v, dt, inp, mine) {
+  const T = VTYPES[v.k];
+  const run = v.fuel > 0 && v.hp > 0;
+  const thr = run ? inp.f : 0;
+  v.thr = thr;
+  if (thr > 0) v.sp += T.acc * dt * (v.sp < 0 ? 2.5 : 1);
+  else if (thr < 0) v.sp -= (v.sp > 0.5 ? T.acc * 2.2 : T.acc * 0.6) * dt;   // brake, then reverse
+  else v.sp -= Math.sign(v.sp) * Math.min(Math.abs(v.sp), 2.5 * dt);
+  if (inp.hb) v.sp -= Math.sign(v.sp) * Math.min(Math.abs(v.sp), 16 * dt);
+  const c = Math.cos(v.ry), s = Math.sin(v.ry), fx = -s, fz = -c;
+  v.sp -= Math.sin(v.pitch) * 9.8 * dt * 0.8;   // uphill slows, downhill speeds up
+  const wet = groundHeight(v.x, v.z) < WATER - 0.2;
+  const vmax = T.vmax * (wet ? 0.35 : 1) * (v.hp < T.hp * 0.3 ? 0.6 : 1);
+  v.sp = clamp(v.sp, -vmax * 0.35, vmax);
+  if (Math.abs(v.sp) < 0.05 && !thr) v.sp = 0;
+  v.steer += (inp.s - v.steer) * Math.min(1, dt * 5);
+  v.ry -= v.steer * T.turn * dt * clamp(v.sp / 6, -1, 1);
+  if (run && mine) {
+    v.fuel = Math.max(0, v.fuel - (Math.abs(v.sp) * T.use + 0.015) * dt);
+    if (v.fuel <= 0) { notice('Skończyło się paliwo — znajdź kanister'); sfx.empty(); }
+  }
+  if (v.sp === 0) { vehPose(v); return; }
+  // move: two circles (front and back) are pushed out of trees, houses and walls
+  const nx = v.x + fx * v.sp * dt, nz = v.z + fz * v.sp * dt;
+  if (groundHeight(nx, nz) < WATER - 1.1 || groundHeight(nx, nz) - groundHeight(v.x, v.z) > Math.abs(v.sp * dt) * 1.2 + 0.05) {
+    if (Math.abs(v.sp) > 8 && mine) { vehDamage(v, Math.abs(v.sp) * 1.5, mine); sfx.hit(); }
+    v.sp *= -0.2; vehPose(v); return;
+  }
+  ensureChunkInfo(nx, nz, T.len);
+  const r = T.wid * 0.5 + 0.05, ff = T.len * 0.5 - r, feet = groundHeight(nx, nz);
+  const fr = { x: nx + fx * ff, z: nz + fz * ff }, bk = { x: nx - fx * ff, z: nz - fz * ff };
+  collide(fr, r, feet); collide(bk, r, feet);
+  const cx = (fr.x + bk.x) / 2, cz = (fr.z + bk.z) / 2, push = Math.hypot(cx - nx, cz - nz);
+  if (push > Math.abs(v.sp) * dt * 0.5 && Math.abs(v.sp) > 2) {   // head-on
+    if (Math.abs(v.sp) > 7) { vehDamage(v, Math.abs(v.sp) * 2.5, mine); if (mine) { sfx.hit(); player.shake = Math.max(player.shake, 0.4); } }
+    v.sp *= -0.25;
+  } else if (push > 0.005) {
+    v.sp *= 1 - Math.min(0.5, dt * 2);
+    v.ry = lerpAng(v.ry, Math.atan2(-(fr.x - bk.x), -(fr.z - bk.z)), 0.5);
+  }
+  v.x = cx; v.z = cz;
+  vehPose(v);
+  // running zombies over
+  if (Math.abs(v.sp) > 3) {
+    const now = performance.now();
+    for (const zb of zombies) {
+      if (zb.dead || (zb.vHit || 0) > now) continue;
+      const dx = zb.x - v.x, dz = zb.z - v.z;
+      if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
+      const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if (Math.abs(lx) > T.wid / 2 + 0.4 || Math.abs(lz) > T.len / 2 + 0.5) continue;
+      const big = zb.type === 'mutant' || zb.type === 'brute';
+      zb.vHit = now + 700;
+      damageZombie(zb, Math.abs(v.sp) * (big ? 5 : 9), V(zb.x, groundHeight(zb.x, zb.z) + 1, zb.z), false);
+      v.sp *= big ? 0.35 : 0.8;
+      vehDamage(v, big ? 30 : 5, mine);
+      if (mine) { sfx.hit(); player.shake = Math.max(player.shake, big ? 0.5 : 0.15); }
+    }
+  }
+}
+// someone else drives it: follow their updates, a little ahead by the time they took to arrive
+function vehFollow(v, dt, now) {
+  const n = v.net;
+  if (!n) return;
+  const age = Math.min(0.35, (now - n.at) / 1000);
+  const px = n.x - Math.sin(n.ry) * n.sp * age, pz = n.z - Math.cos(n.ry) * n.sp * age;
+  if (Math.hypot(px - v.x, pz - v.z) > 15) { v.x = px; v.z = pz; v.ry = n.ry; }
+  const k = Math.min(1, dt * 10);
+  v.x += (px - v.x) * k; v.z += (pz - v.z) * k;
+  v.ry = lerpAng(v.ry, n.ry, k); v.sp = n.sp; v.thr = n.thr || 0;
+  vehPose(v);
+}
+// a fixed pool of spot lights for the headlights of the nearest cars with a driver
+const vehLights = Array.from({ length: 2 }, () => { const l = new THREE.SpotLight(0xfff1d6, 0, 55, Math.PI / 6, 0.45, 1.0); scene.add(l, l.target); return l; });
+let engine = null;
+function updateVehicles(dt) {
+  const now = performance.now(), me = myVehicle();
+  for (const v of vehicles) {
+    const T = VTYPES[v.k], prevRy = v.ry;
+    // the host frees seats of players who left or went down
+    if (net.mode !== 'client') v.seats.forEach((pid, i) => { if (pid != null && !players.some(q => q.id === pid && q.alive)) v.seats[i] = null; });
+    const mine = v === me && v.seats[0] === player.id;
+    if (mine || (net.mode !== 'client' && v.seats[0] == null)) {
+      const drive = mine && state === 'playing' && player.alive && !mapOpen;
+      const inp = drive ? { f: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), s: (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), hb: !!keys.Space }
+        : { f: 0, s: 0, hb: !mine };
+      if (v.sp !== 0 || inp.f || inp.s) vehStep(v, dt, inp, mine);
+      if (mine && net.mode === 'client' && (v.sendT -= dt) <= 0) {
+        v.sendT = 1 / 15;
+        sendTo(net.host, { t: 'vd', id: v.id, x: r2(v.x), z: r2(v.z), ry: +v.ry.toFixed(3), sp: r2(v.sp), th: v.thr, fu: r2(v.fuel), hp: Math.round(v.hp) });
+      }
+    } else vehFollow(v, dt, now);
+    if (v === me) yaw.rotation.y += Math.atan2(Math.sin(v.ry - prevRy), Math.cos(v.ry - prevRy));   // the view turns with the car
+    // looks: wheels, lamps, smoke from a wreck
+    v.spin += v.sp * dt / (T.id === 'pickup' ? 0.42 : 0.33);
+    for (const w of v.wheels) w.rotation.x = -v.spin;
+    const lit = v.seats[0] != null && v.fuel > 0 && v.hp > 0;
+    v.heads.forEach(o => o.visible = lit); v.tails.forEach(o => o.visible = lit);
+    if (v.hp <= 0 && (v.smokeT -= dt) <= 0 && Math.abs(v.x - yaw.position.x) < 90 && Math.abs(v.z - yaw.position.z) < 90) { v.smokeT = 0.25; spawnParticles(V(v.x, v.y + 1.4, v.z), 0x333333, 2, 1.2, 2); }
+    vehColliders(v, v.seats[0] == null && Math.abs(v.sp) < 0.3);
+    // the engine wakes what sleeps nearby
+    if (net.mode !== 'client' && lit && (v.noiseT -= dt) <= 0) {
+      v.noiseT = 0.6;
+      const r = (16 + Math.abs(v.sp) * 1.3) * fogSense();
+      for (const zb of zombies) if (!zb.dead && zb.state === 'idle' && Math.abs(zb.x - v.x) < r && Math.abs(zb.z - v.z) < r) wakeZombie(zb, 0.3 + Math.random() * 0.6);
+    }
+  }
+}
+function updateVehicleFx() {
+  // headlights of the nearest driven cars
+  const P = yaw.position, lit = vehicles.filter(v => v.seats[0] != null && v.fuel > 0 && v.hp > 0)
+    .map(v => [Math.hypot(v.x - P.x, v.z - P.z), v]).sort((a, b) => a[0] - b[0]);
+  vehLights.forEach((l, i) => {
+    const v = lit[i] && lit[i][0] < 150 ? lit[i][1] : null;
+    if (!v) { l.intensity = 0; return; }
+    const T = VTYPES[v.k], fx = -Math.sin(v.ry), fz = -Math.cos(v.ry);
+    l.position.set(v.x + fx * T.len * 0.5, v.y + 1, v.z + fz * T.len * 0.5);
+    l.target.position.set(v.x + fx * 25, v.y - 1 + Math.sin(v.pitch) * 25, v.z + fz * 25);
+    l.intensity = 60;
+  });
+  // engine sound of the nearest running car
+  if (!actx) return;
+  if (!engine) {
+    const o = actx.createOscillator(), o2 = actx.createOscillator(), f = actx.createBiquadFilter(), g = actx.createGain();
+    o.type = 'sawtooth'; o2.type = 'square'; f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0;
+    o.connect(f); o2.connect(f); f.connect(g); g.connect(master); o.start(); o2.start();
+    engine = { o, o2, g };
+  }
+  const v = lit[0] && lit[0][0] < 80 && state === 'playing' ? lit[0][1] : null;
+  const vol = v ? 0.12 * (1 - lit[0][0] / 80) : 0, fr = v ? 36 + Math.abs(v.sp) * 3 + (v.thr ? 10 : 0) : 36;
+  engine.g.gain.setTargetAtTime(vol, actx.currentTime, 0.12);
+  engine.o.frequency.setTargetAtTime(fr, actx.currentTime, 0.1);
+  engine.o2.frequency.setTargetAtTime(fr * 0.5, actx.currentTime, 0.1);
+}
+// ---- getting in and out (host decides the seats)
+function vehEnter(p, v) {
+  if (v.seats.includes(p.id)) return;
+  const i = v.seats.indexOf(null);
+  if (i < 0) { reward(p, { msg: 'Brak wolnych miejsc' }); return; }
+  for (const q of vehicles) { const j = q.seats.indexOf(p.id); if (j >= 0) q.seats[j] = null; }
+  v.seats[i] = p.id;
+  reward(p, { msg: i === 0 ? `Prowadzisz: ${VTYPES[v.k].name} — W/S gaz i hamulec, A/D skręt, SPACJA ręczny, E wysiądź` : `Jedziesz jako pasażer — możesz strzelać, E wysiądź` });
+}
+function vehExit(pid) { for (const v of vehicles) { const i = v.seats.indexOf(pid); if (i >= 0) v.seats[i] = null; } }
+function enterVehicle(v) {
+  leftVeh = null;
+  if (net.mode === 'client') sendTo(net.host, { t: 've', id: v.id }); else vehEnter(player, v);
+  setBuild(false); sfx.swap();
+}
+function exitSpot(v) {
+  const T = VTYPES[v.k], c = Math.cos(v.ry), s = Math.sin(v.ry);
+  for (const [sx, sz] of [[-(T.wid / 2 + 0.9), 0], [T.wid / 2 + 0.9, 0], [0, T.len / 2 + 1], [0, -(T.len / 2 + 1)]]) {
+    const x = v.x + sx * c + sz * s, z = v.z - sx * s + sz * c;
+    if (groundHeight(x, z) > WATER - 1 && !pointInCollider(x, groundHeight(x, z) + 1, z)) return { x, z };
+  }
+  return { x: v.x + 3, z: v.z };
+}
+function exitVehicle(v = myVehicle()) {
+  if (!v) return;
+  const fast = Math.abs(v.sp);
+  const q = exitSpot(v);
+  if (net.mode === 'client') { sendTo(net.host, { t: 'vx' }); leftVeh = { id: v.id, until: performance.now() + 1500 }; }
+  else vehExit(player.id);
+  placeOnGround(q.x, q.z);
+  if (fast > 8 && player.alive) { hurtPlayer(fast * 1.5); notice('Wyskakiwanie w biegu boli!'); }
+  sfx.swap();
+}
+function vehRefuel(v) {
+  if (inv.fuel <= 0) return;
+  inv.fuel--;
+  if (net.mode === 'client') sendTo(net.host, { t: 'vf', id: v.id });
+  v.fuel = Math.min(VTYPES[v.k].tank, v.fuel + FUEL_CAN);
+  notice(`Zatankowano: ${VTYPES[v.k].name} — paliwo ${Math.round(v.fuel / VTYPES[v.k].tank * 100)}% · kanistry: ${inv.fuel}/${FUEL_MAX}`); sfx.pickup();
+}
+function vehRepair(p, v) {   // host / solo
+  const T = VTYPES[v.k];
+  if (game.supplies < REPAIR_COST) { reward(p, { msg: `Za mało materiałów: naprawa kosztuje ${REPAIR_COST}, macie ${game.supplies}` }); return; }
+  teamStock(-REPAIR_COST, 0);
+  v.hp = Math.min(T.hp, v.hp + T.hp * 0.5);
+  reward(p, { msg: `Naprawiono: ${T.name} — stan ${Math.round(v.hp / T.hp * 100)}%`, snd: 1 });
+}
+function vehicleItems(out) {
+  const P = yaw.position, me = myVehicle();
+  if (me) {   // in a car: [E] gets out, nothing else
+    out.length = 0;
+    out.push({ x: P.x, y: P.y, z: P.z, r: 5, hold: 0.25, quiet: true, label: () => 'Wysiądź', active: () => true, use: () => exitVehicle(me) });
+    return;
+  }
+  for (const v of vehicles) {
+    if (Math.abs(v.x - P.x) > 7 || Math.abs(v.z - P.z) > 7) continue;
+    const T = VTYPES[v.k], c = Math.cos(v.ry), s = Math.sin(v.ry), pct = Math.round(v.fuel / T.tank * 100), st = Math.round(v.hp / T.hp * 100);
+    const free = v.seats.indexOf(null);
+    out.push({ x: v.x, y: v.y, z: v.z, r: T.len / 2 + 1.3, hold: 0.35, active: () => free >= 0,
+      label: () => `${free === 0 ? 'Wsiądź za kierownicę' : 'Wsiądź jako pasażer'}: ${T.name} · paliwo ${pct}% · stan ${st}%`, use: () => enterVehicle(v) });
+    const back = T.len / 2 + 0.6;
+    if (inv.fuel > 0 && v.fuel < T.tank - 5 && v.seats[0] == null)
+      out.push({ x: v.x + s * back, y: v.y, z: v.z + c * back, r: 1.6, hold: 2, active: () => true, label: () => `Zatankuj z kanistra (+${FUEL_CAN}) · paliwo ${pct}%`, use: () => vehRefuel(v) });
+    if (v.hp < T.hp * 0.6 && v.seats[0] == null)
+      out.push({ x: v.x - s * back, y: v.y, z: v.z - c * back, r: 1.6, hold: 3, active: () => true, label: () => `Napraw (${REPAIR_COST} materiały, +50%) · stan ${st}%`,
+        use: () => net.mode === 'client' ? sendTo(net.host, { t: 'vr', id: v.id }) : vehRepair(player, v) });
+  }
+}
+// cars wait in some villages and around some special places, with a little fuel
+function freeSpot(cx, cz, minR, maxR) {
+  for (let i = 0; i < 30; i++) {
+    const a = Math.random() * Math.PI * 2, r = minR + Math.random() * (maxR - minR), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+    if (!isLand(x, z, 0.5)) continue;
+    if (Math.abs(groundHeight(x + 3, z) - groundHeight(x - 3, z)) + Math.abs(groundHeight(x, z + 3) - groundHeight(x, z - 3)) > 2) continue;
+    ensureChunkInfo(x, z, 4);
+    if (nearColliders(x, z, 3, _near).length) continue;
+    return { x, z };
+  }
+  return null;
+}
+function spawnVehicles() {
+  for (const L of locations()) {
+    const poi = L.type !== undefined;
+    if (Math.random() > (poi ? 0.3 : 0.45)) continue;
+    const q = freeSpot(L.x, L.z, poi ? L.r + 4 : L.r * 0.45, L.r + 10);
+    if (!q) continue;
+    const k = Math.random() < 0.65 ? 0 : 1, T = VTYPES[k];
+    const v = makeVehicle(k, q.x, q.z, Math.random() * Math.PI * 2, Math.floor(Math.random() * VCOLORS.length));
+    v.fuel = T.tank * (0.1 + Math.random() * 0.4); v.hp = T.hp * (0.5 + Math.random() * 0.5);
+  }
+}
+// ---- co-op
+const vehRows = () => vehicles.map(v => [v.id, v.k, r2(v.x), r2(v.z), +v.ry.toFixed(3), r2(v.sp), r2(v.fuel), Math.round(v.hp), v.seats, v.col, v.thr]);
+function applyVehicles(l) {
+  if (!Array.isArray(l)) return;
+  const now = performance.now(), seen = new Set();
+  for (const [id, k, x, z, ry, sp, fuel, hp, seats, col, thr] of l) {
+    if (!VTYPES[k]) continue;
+    seen.add(id);
+    let v = vehicles.find(q => q.id === id);
+    if (!v) v = makeVehicle(k, x, z, ry, col, id);
+    if (Array.isArray(seats)) v.seats = seats.slice(0, VTYPES[k].seats).map(s => s ?? null);
+    if (v.seats[0] === player.id && myVehicle() === v) continue;   // we drive it: our own copy is the right one
+    v.net = { x, z, ry, sp, thr, at: now };
+    v.fuel = fuel; v.hp = hp;
+  }
+  for (let i = vehicles.length - 1; i >= 0; i--) if (!seen.has(vehicles[i].id)) { scene.remove(vehicles[i].g); vehColliders(vehicles[i], false); vehicles.splice(i, 1); }
+}
+
 // ================================================================ game state
 let state = 'menu';   // menu | playing | paused | dead
 
 function newGame() {
   resetPlayer();
+  clearSurvivors();
+  clearVehicles();
+  Object.assign(fog, { k: 0, target: 0, t: 150 + Math.random() * 120 });
   camera.rotation.z = 0;
   const host = net.mode !== 'client';   // a co-op client gets no zombies of its own (the host's are synced in step 3)
   if (!host) { zombies.forEach(zb => zb.g && dropZombieMesh(zb)); zombies.length = 0; zombieById.clear(); }
@@ -4452,6 +4990,7 @@ function newGame() {
     p.pop = a + Math.floor(Math.random() * (b - a + 1));
     if (host) populateSettlement(p, p.pop, p.tough ? 1 : 0);
   }
+  if (host) spawnVehicles();
   placePlayer(randomSpawnPoint());
   setFlash(true);
   game.nextTaskT = 1.5;
@@ -4509,6 +5048,7 @@ function localItems() {
         sfx.swap();
       } });
   }
+  vehicleItems(out);
   return out;
 }
 function placeOnGround(x, z) { yaw.position.set(x, groundHeight(x, z), z); player.vy = 0; player.onGround = true; }
@@ -4582,6 +5122,8 @@ setInterval(() => {
 function simulate(dt) {
   // in co-op the world doesn't stop when you open the menu
   if (state === 'playing' || (state === 'paused' && net.mode !== 'solo')) {
+    updateVehicles(dt);
+    updateWeather(dt);
     if (state === 'playing') { updatePlayer(dt); updatePickups(dt); updateInteract(dt); } else player.sprinting = false;
     updateZombies(dt);
     updateDirector(dt);
@@ -4590,6 +5132,7 @@ function simulate(dt) {
     updateDown(dt);
     updateMutant(dt);
     updateForts(dt);
+    updateSurvivors(dt);
     updateBuild();
     updateGunHeat(dt);
     updateCaches(dt);
@@ -4610,7 +5153,9 @@ function render(dt) {
   updateTracers(dt);
   updateLamps(dt);
   updateBanditLights();
-  if (net.mode === 'client') updateClientSurvivor(dt);
+  updateVehicleFx();
+  applyFogLook();
+  if (net.mode === 'client') { updateClientSurvivor(dt); updateSurvivorCopies(dt); }
   boomLight.intensity = Math.max(0, boomLight.intensity - dt * 400);
   const P = yaw.position;
   blinkT += dt;
@@ -4646,7 +5191,7 @@ if (DEBUG) window.__game = {
   start() { initAudio(); newGame(); state = 'playing'; overlay.classList.add('hidden'); },
   get state() { return state; }, get task() { return task; }, pois, player, updateRespawns, players, zombies, settlements, game, inv, pickups, yaw, pitch, TOWER,
   fire, equip, pickWeapon, groundHeight, setNV, setSupp, nextTask, claimCamp, wakeZombie, makeNoise, setFlash,
-  tp(x, z) { placePlayer({ x, z }); }, net, startHost,
+  tp(x, z) { placePlayer({ x, z }); }, net, startHost, vehicles, makeVehicle, enterVehicle, exitVehicle, myVehicle, applyVehicles, vehRows, VTYPES, fog, keys, survivors, svCopies, joinCamp, buildAvatar, loseCamp, applySurvivors, updateSurvivorCopies, svRows,
   step(sec) { for (let i = 0; i < sec / 0.05; i++) simulate(0.05); },   // run the simulation ahead without rendering
   join(code) { $('mpcode').value = code; startJoin(); },
   play() { state = 'playing'; overlay.classList.add('hidden'); }, interactables, siege, forts, build, setBuild, tryBuild, placeCheck, mutantEv, spawnMutant, fortLevel, PIECES, spawnBandits, goDown, applyRevive, localItems, hurtPlayer, platformAt,
