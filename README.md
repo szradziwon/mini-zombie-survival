@@ -1,6 +1,6 @@
 # mini-zombie-survival
 
-Kooperacyjna gra survival z zombie w przeglądarce (three.js). Masz 8 × 8 km lasów i dolin, zadania zamiast fal, własny obóz i do 8 graczy przez WebRTC. Zaczynasz z kijem baseballowym i pistoletem z małym zapasem amunicji; resztę broni, amunicję i noktowizor (w bazach wojskowych) trzeba znaleźć.
+Kooperacyjna gra survival z zombie w przeglądarce (three.js). Masz 8 × 8 km lasów i dolin, zadania zamiast fal, własny obóz i do 8 graczy przez WebRTC. Zaczynasz z kijem baseballowym i pistoletem z małym zapasem amunicji; resztę broni, amunicję i noktowizor (w bazach wojskowych) trzeba znaleźć. Celem jest ewakuacja helikopterem po trzech kontaktach z wieży radiowej. Gra zapisuje się sama w przeglądarce, więc można do niej wrócić.
 
 ## Pliki
 
