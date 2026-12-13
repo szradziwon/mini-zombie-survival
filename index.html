@@ -68,6 +68,8 @@
   #stats { white-space: pre-line; font-size: 12px; color: #999; margin-top: 8px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 6px; }
   #radar { position: absolute; right: 20px; top: 20px; width: 170px; height: 170px; border-radius: 50%; }
   #compass { position: absolute; left: 50%; top: 14px; width: 600px; height: 44px; transform: translateX(-50%); }
+  #clock { position: absolute; left: 50%; top: 60px; transform: translateX(-50%); font: 600 13px Consolas, monospace; color: #cfd6de; text-shadow: 0 1px 3px #000; letter-spacing: .05em; pointer-events: none; }
+  #clock.day { color: #ffd98a; }
 
   #notice { position: absolute; left: 0; right: 0; top: 62%; text-align: center; font-size: 18px; font-weight: 700; color: #ffcc66; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .3s; }
   #prompt { position: absolute; left: 0; right: 0; top: 56%; text-align: center; font-size: 16px; font-weight: 700; color: #fff; text-shadow: 0 2px 6px #000; display: none; }
@@ -166,7 +168,7 @@
   .card .help table { margin: 0; font-size: 13px; }
   .card .help td { padding: 2px 8px; }
   .card .help ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; color: #ccc; }
-  .card .help li { margin-bottom: 7px; }
+  .card .help li { margin-bottom: 5px; }
   .card .help li b { color: #ffcc66; font-weight: 600; }
   @media (max-width: 780px) { .card .help { grid-template-columns: 1fr; } }
   .card .go.alt:hover { background: rgba(90,155,216,.25); }
@@ -197,6 +199,7 @@
     <div id="stats"></div>
   </div>
   <canvas id="compass" width="600" height="44"></canvas>
+  <div id="clock"></div>
   <canvas id="radar" width="170" height="170"></canvas>
   <div id="health" class="panel">
     <div class="label">ZDROWIE</div>
@@ -220,7 +223,7 @@
     <div class="label">TRYB BUDOWY · <span id="buildmat"></span></div>
     <div id="buildlist"></div>
     <div id="buildinfo"></div>
-    <div id="buildkeys">1–5 / KÓŁKO wybór · LPM postaw · R obróć · B wyjdź</div>
+    <div id="buildkeys">1–6 / KÓŁKO wybór · LPM postaw · R obróć · B wyjdź</div>
   </div>
   <div id="pings"></div>
   <div id="give" class="panel"><div id="givehead"></div><div id="givelist"></div><div id="givekeys">1–5 wybierz · G zamknij</div></div>
@@ -471,6 +474,11 @@ const moonMat = new THREE.MeshBasicMaterial({ color: 0xe6ecff, fog: false, trans
 const moon = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), moonMat);
 moon.position.copy(MOON_DIR).normalize().multiplyScalar(420);
 sky.add(moon);
+const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff1c8, fog: false, transparent: true, opacity: 0 });
+const sunGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd890, fog: false, transparent: true, opacity: 0, depthWrite: false });
+const sun = new THREE.Mesh(new THREE.SphereGeometry(13, 24, 16), sunMat);
+sun.add(new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), sunGlowMat));
+sky.add(sun);
 {
   const pts = [];
   for (let i = 0; i < 1400; i++) {
@@ -817,8 +825,8 @@ function ensureChunkInfo(x, z, r = 0) {
 }
 
 // water: one plane that follows the player
-const water = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400),
-  new THREE.MeshStandardMaterial({ color: 0x0a1822, roughness: 0.12, metalness: 0.7, transparent: true, opacity: 0.9 }));
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x0a1822, roughness: 0.12, metalness: 0.7, transparent: true, opacity: 0.9 });
+const water = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), waterMat);
 water.rotation.x = -Math.PI / 2; water.position.y = WATER;
 scene.add(water);
 
@@ -1371,6 +1379,7 @@ const sfx = {
   empty() { noise(0.03, 3500, 0.3, 'highpass'); },
   swing() { noise(0.22, 700, 0.35, 'bandpass'); noise(0.12, 1600, 0.15, 'bandpass', 0.06); },
   thud() { tone('sine', 120, 45, 0.12, 0.7); noise(0.08, 500, 0.6); },
+  splash(v = 1) { noise(0.24, 800, 0.32 * v); noise(0.14, 2600, 0.1 * v, 'bandpass', 0.06); },
   swap() { noise(0.04, 2000, 0.3, 'bandpass'); noise(0.04, 1400, 0.3, 'bandpass', 0.12); },
   reload(t) { noise(0.05, 1800, 0.4, 'bandpass', 0.15); noise(0.05, 1200, 0.4, 'bandpass', t * 0.55); noise(0.07, 2500, 0.5, 'bandpass', t * 0.88); },
   hurt() { tone('sawtooth', 220, 70, 0.25, 0.25); noise(0.15, 500, 0.4); },
@@ -1466,7 +1475,7 @@ const players = [player];
 const zombieCanSee = p => p.alive && !p.evac;
 let nextEntityId = 1;   // ids for zombies / pickups, used by the network layer
 // network state (the code that drives it lives in the "co-op" section further down)
-const MAX_PLAYERS = 8, NET_PREFIX = 'mini-zombie-survival-v3-', NET_TIMEOUT = 6000;
+const MAX_PLAYERS = 8, NET_PREFIX = 'mini-zombie-survival-v4-', NET_TIMEOUT = 6000;
 // ---- network settings
 // STUN lets two players behind ordinary home routers find a direct path. Behind stricter networks
 // (mobile internet, carrier-grade NAT, some offices) only a TURN relay works: get one (e.g. a free
@@ -1844,7 +1853,7 @@ function senseCheck() {
   //  - a lit flashlight: nearby, coming towards them, or pointed straight at them.
   //  - crouching halves how close they hear you and how far they see you without a light; blood can be smelled,
   //    rain drowns out steps, a lightning flash shows you to anything looking your way; a blood moon wakes them all.
-  const T = game.threat, blood = bloodOn(), lit = storm.flash > 0.3, rain = 1 - storm.k * 0.35;
+  const T = game.threat, blood = bloodOn(), dk = day.k, dark = dk < 0.5, lit = storm.flash > 0.3 && dark, rain = 1 - storm.k * 0.35;
   for (const zb of zombies) {
     if (!zb.g || zb.dead || zb.state !== 'idle') continue;
     if (blood && zb.type !== 'bandit') { wakeZombie(zb, Math.random() * 1.5); continue; }
@@ -1855,7 +1864,7 @@ function senseCheck() {
         if (!zombieCanSee(p)) continue;
         const dx = p.pos.x - zb.x, dz = p.pos.z - zb.z, d = Math.hypot(dx, dz) || 0.01;
         if (d < 12 * (p.crouch ? 0.5 : 1) * rain || (p.sprinting && d < 20 * rain)) { wakeZombie(zb, 0.3); break; }
-        const far = p.flash || lit ? 70 : 40 * (p.crouch ? 0.6 : 1);
+        const far = (p.flash && dark) || lit ? 70 : lerpN(40, 75, dk) * (p.crouch ? 0.6 : 1);   // by day they see you from afar
         if (d < (far + T) * fogSense() && (dx * fx + dz * fz) / d > -0.2 && lineOfSight(zb.x, zy, zb.z, p.pos.x, p.pos.y + (p.crouch ? 0.8 : 1.2), p.pos.z)) { wakeZombie(zb, 0.4 + Math.random() * 0.4); break; }
       }
       continue;
@@ -1878,8 +1887,10 @@ function senseCheck() {
       let los = null;
       const see = () => los ??= lineOfSight(zb.x, zy, zb.z, p.pos.x, p.pos.y + (p.crouch ? 0.8 : 1.2), p.pos.z);
       const fs = fogSense();
-      if (d < (lit ? 32 : (10 + T * 0.3) * (p.crouch ? 0.6 : 1)) * fs && facing > 0.55 && see()) { wakeZombie(zb, 0.3); break; }
-      if (!p.flash) continue;
+      // in the dark they see you only up close; by day from far away and with a wider look
+      const sight = lit ? 32 : lerpN(10 + T * 0.3, 26 + T * 0.6, dk) * (p.crouch ? 0.6 : 1);
+      if (d < sight * fs && facing > lerpN(0.55, 0.35, dk) && see()) { wakeZombie(zb, 0.3); break; }
+      if (!p.flash || !dark) continue;   // a flashlight gives you away only in the dark
       if (d < 9 + T * 0.3) { wakeZombie(zb, 0.2); break; }
       if (d < (30 + T) * fs && facing > 0.2 && see()) { wakeZombie(zb, 0.3 + Math.random() * 0.3); break; }
       if (d < (26 + T) * fs) {
@@ -2658,6 +2669,7 @@ function setFlash(on) {
 const NV_FILTER = 'grayscale(1) sepia(1) hue-rotate(62deg) saturate(3.2) brightness(1.05) contrast(1.2)';
 function setNV(on, quiet = false) {
   if (on && !inv.nv) { notice('Nie masz noktowizora — szukaj w bazach wojskowych'); sfx.empty(); return; }
+  if (on && day.k > 0.6) { notice('Za jasno na noktowizor — przyda się po zmroku'); sfx.empty(); return; }
   if (on && player.flash) setFlash(false);
   player.nv = on;
   renderer.domElement.style.filter = on ? NV_FILTER : '';
@@ -2689,7 +2701,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyB' && !e.repeat) { if (player.evac) return; setGive(false); setBuild(!build.on); return; }
   if (build.on) {
     if (e.code === 'KeyR' && !e.repeat) build.rot += Math.PI / 2;
-    if (/^Digit[1-5]$/.test(e.code)) pickBuild(+e.code[5] - 1);
+    if (/^Digit[1-6]$/.test(e.code)) pickBuild(+e.code[5] - 1);
     if (e.code === 'KeyM' && !e.repeat) { mapOpen = !mapOpen; mapEl.style.display = mapOpen ? 'block' : 'none'; }
     if (e.code === 'KeyF' && !e.repeat) setFlash(!player.flash);
     if (e.code === 'KeyN' && !e.repeat) setNV(!player.nv);
@@ -2724,7 +2736,7 @@ document.addEventListener('mousemove', e => {
 
 function reload() {
   const i = inv.cur, w = WEAPONS[i];
-  if (w.melee) return;
+  if (w.melee || player.swim) return;
   if (player.reloading > 0 || inv.switchT > 0 || inv.ammo[i] === w.mag || inv.reserve[i] <= 0) return;
   player.reloading = w.reload;
   sfx.reload(w.reload);
@@ -2769,7 +2781,7 @@ function batHit(w) {
 
 function fire() {
   const i = inv.cur, w = WEAPONS[i];
-  if (player.reloading > 0 || inv.switchT > 0) return;
+  if (player.reloading > 0 || inv.switchT > 0 || player.swim) return;   // swimming: weapons stay on your back
   if (w.melee) { swingBat(w); return; }
   if (inv.ammo[i] <= 0) {
     sfx.empty(); player.fireCd = 0.3;
@@ -2901,14 +2913,14 @@ function updateWounds(dt) {
 
 // ---- crouching [Z]: slower, lower, quieter; sneaking up behind a zombie that doesn't see you allows a silent takedown [E]
 function setCrouch(on) {
-  if (on && (!player.alive || player.down || myVehicle())) return;
+  if (on && (!player.alive || player.down || myVehicle() || player.swim)) return;
   if (on === player.crouch) return;
   player.crouch = on;
   sfx.swap();
 }
 const TAKEDOWN = ['normal', 'runner', 'bandit'];   // brutes and mutants are too big for it, dogs smell you coming
 function takedownOk(zb) {
-  return !zb.dead && zb.g && zb.state === 'idle' && TAKEDOWN.includes(zb.type) && player.alive && !myVehicle()
+  return !zb.dead && zb.g && zb.state === 'idle' && TAKEDOWN.includes(zb.type) && player.alive && !myVehicle() && !player.swim
     && Math.hypot(zb.x - yaw.position.x, zb.z - yaw.position.z) < 2.3 && Math.abs(zb.g.position.y - yaw.position.y) < 1.5 && behindOf(zb, yaw.position.x, yaw.position.z);
 }
 function takedownTarget() {
@@ -2940,9 +2952,11 @@ function takedownKill(zb, by) {   // host / solo
   if (zb.grp) for (const o of zb.grp.m) if (o !== zb && !o.dead && Math.hypot(o.x - zb.x, o.z - zb.z) < 14) wakeZombie(o, 1.2 + Math.random(), false);
 }
 
+const SWIM_SPEED = 1.2;   // m/s — walking is 5.5; a boat is much faster
 function walkable(x, z, fromH, step) {
   const h = groundHeight(x, z);
-  if (h < WATER - 1.0) return false;           // deep water
+  if (fromH < WATER - 1.0) return h < WATER + 0.6;   // swimming: anywhere in the water, out onto a low shore
+  if (h < WATER - 1.0) return true;            // into deep water: you start swimming
   return h - fromH <= Math.max(0.3, step * 1.3); // too steep to climb (> ~52°)
 }
 function updatePlayer(dt) {
@@ -2964,14 +2978,23 @@ function updatePlayer(dt) {
   const f = ride || aboard ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   const s = ride || aboard ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
   const len = Math.hypot(f, s);
-  const wantSprint = (keys.ShiftLeft || keys.ShiftRight) && f > 0 && !rightDown;
+  const g0 = groundHeight(P.x, P.z);
+  const wet = g0 < WATER - 0.2, swim = g0 < WATER - 1.0 && !ride && !aboard;
+  // swimming: very slowly, no sprint, no crouching, weapons stay on your back
+  if (swim !== player.swim) {
+    player.swim = swim;
+    if (swim) {
+      if (player.crouch) setCrouch(false);
+      player.reloading = 0; player.swimT = 0.4;
+      if (game.time - (player.swimMsg || -99) > 20) { player.swimMsg = game.time; notice('Płyniesz — bardzo powoli i bez broni. Zombie nie wejdą za tobą do wody'); }
+    }
+  }
+  const wantSprint = (keys.ShiftLeft || keys.ShiftRight) && f > 0 && !rightDown && !swim;
   if (wantSprint && player.crouch) setCrouch(false);   // sprinting stands you up
   const sprint = wantSprint && !player.winded && player.stam > 0;
-  const g0 = groundHeight(P.x, P.z);
-  const wet = g0 < WATER - 0.2;
   const wired = forts.length && fortNear(P.x, P.z, 0.1, q => PIECES[q.k].id === 'wire');
   const base = sprint ? 9 : player.crouch ? (rightDown ? 2.2 : 2.6) : rightDown ? 3.8 : 5.5;
-  let speed = base * (wet ? 0.55 : 1) * (wired ? 0.5 : 1) * (healing ? 0.5 : 1) * (1 - player.carry * 0.04);
+  let speed = (swim ? SWIM_SPEED : base * (wet ? 0.55 : 1)) * (wired ? 0.5 : 1) * (healing ? 0.5 : 1) * (1 - player.carry * 0.04);
   moving = len > 0;
   player.sprinting = sprint && moving;
   // stamina: sprinting and jumping tire you out; at zero you're out of breath until it's back to 35
@@ -2983,6 +3006,7 @@ function updatePlayer(dt) {
   if (player.winded && player.stam >= 35) player.winded = false;
   if ((player.winded || player.stam < 20) && (player.breathT -= dt) <= 0) { player.breathT = 0.8; sfx.breath(); }
   player.crouchK += ((player.crouch ? 1 : 0) - player.crouchK) * Math.min(1, dt * 10);
+  if (swim && moving && (player.swimT -= dt) <= 0) { player.swimT = 1.15; sfx.splash(0.35); }   // strokes: quiet, zombies don't come into the water anyway
   if (moving) {
     const a = yaw.rotation.y, fx = f / len, sx = s / len;
     const mx = (-Math.sin(a) * fx + Math.cos(a) * sx) * speed * dt, mz = (-Math.cos(a) * fx - Math.sin(a) * sx) * speed * dt;
@@ -2992,7 +3016,7 @@ function updatePlayer(dt) {
     else if (walkable(P.x, P.z + mz, g0, Math.abs(mz))) P.z += mz;
   }
   collide(P, PLAYER_R, P.y);   // low walls (sandbags) can be jumped over
-  const gh = Math.max(groundHeight(P.x, P.z), forts.length ? platformAt(P.x, P.z, P.y) : -Infinity);
+  const gh = Math.max(groundHeight(P.x, P.z), WATER - 1.35, forts.length ? platformAt(P.x, P.z, P.y) : -Infinity);   // swimming: the head stays above the water
   if (!keys.Space) player.spaceLatch = false;
   if (keys.Space && !player.spaceLatch && player.crouch) { setCrouch(false); player.spaceLatch = true; }   // space stands you up first
   else if (keys.Space && !player.spaceLatch && player.onGround && !wet && !ride && !aboard && player.stam >= 10) {
@@ -3018,7 +3042,7 @@ function updatePlayer(dt) {
   player.fireCd -= dt;
   const locked = document.pointerLockElement === renderer.domElement;
   if (build.on) { if (triggerQueued && locked && !mapOpen) placeBuild(); triggerQueued = false; }
-  else if (healing || driving) triggerQueued = false;
+  else if (healing || driving || swim) triggerQueued = false;
   else if (player.fireCd <= 0 && locked && !mapOpen && (w.auto ? mouseDown : triggerQueued)) { fire(); triggerQueued = false; }
   if (!mouseDown && player.fireCd > 0.25) triggerQueued = false;
   if (player.reloading > 0) {
@@ -3029,19 +3053,20 @@ function updatePlayer(dt) {
     }
   }
 
-  aiming = rightDown && player.reloading <= 0 && inv.switchT <= 0 && !sprint && !w.melee;
+  aiming = rightDown && player.reloading <= 0 && inv.switchT <= 0 && !sprint && !w.melee && !swim;
   player.aimK += ((aiming ? 1 : 0) - player.aimK) * Math.min(1, dt * 14);
   const k = player.aimK;
   const fov = BASE_FOV + (w.zoom - BASE_FOV) * k + (sprint ? 6 : 0);
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
   const scoped = w.scope && k > 0.85;
   scopeEl.style.display = scoped ? 'block' : 'none';
-  gunHolder.visible = !scoped && !build.on && !healing && !driving;
+  gunHolder.visible = !scoped && !build.on && !healing && !driving && !swim;
   crossEl.style.opacity = Math.max(0, 1 - k * 2);
   dotEl.style.opacity = scoped ? 0 : 1;
 
-  if (moving && player.onGround) player.bob += dt * (sprint ? 13 : player.crouch ? 7 : 9);
-  const bobAmt = (moving && player.onGround ? 1 : 0) * (1 - k * 0.8) * (1 - player.crouchK * 0.5);
+  if (moving && player.onGround) player.bob += dt * (swim ? 2.7 : sprint ? 13 : player.crouch ? 7 : 9);
+  const bobAmt = swim ? (moving ? 1.6 : 0.6) : (moving && player.onGround ? 1 : 0) * (1 - k * 0.8) * (1 - player.crouchK * 0.5);
+  if (swim && !moving) player.bob += dt * 1.2;   // floating
   pitch.position.y = EYE - 0.62 * player.crouchK + Math.sin(player.bob * 2) * 0.035 * bobAmt;
   player.shake = Math.max(0, player.shake - dt);
   camera.position.set((Math.random() - .5) * player.shake * 0.3, (Math.random() - .5) * player.shake * 0.3, 0);
@@ -3186,6 +3211,7 @@ const PIECES = [
   { id: 'wall', name: 'Palisada', cost: 2, hp: 750, len: 3, th: 0.5, h: 2.5, block: true, power: 2, info: 'wysoka i wytrzymała ściana' },
   { id: 'lamp', name: 'Reflektor', cost: 2, hp: 160, len: 0, th: 0.6, h: 5, block: true, power: 0.5, info: 'oświetla okolicę' },
   { id: 'tower', name: 'Wieża strażnicza', cost: 4, hp: 900, len: 0, th: 2, h: 4.2, block: true, power: 3, info: 'wejdź na górę [E] — zombie cię nie dosięgną, ale mogą ją rozbić' },
+  { id: 'boat', name: 'Łódka', cost: 5, hp: 240, len: 0, th: 1.5, h: 0.8, block: false, power: 0, boat: true, info: 'postaw na wodzie przy brzegu — [E] wsiądź i wiosłuj (3 miejsca, zombie nie pływają)' },
 ];
 // watchtowers stand square to the world (their railings are axis-aligned colliders); h is the platform height
 const snapRot = (k, r) => PIECES[k].id === 'tower' ? Math.round(r / (Math.PI / 2)) * (Math.PI / 2) : r;
@@ -3207,6 +3233,7 @@ const ghostBad = new THREE.MeshBasicMaterial({ color: 0xff4030, transparent: tru
 // the mesh of one element, in local coordinates: origin on the ground in the middle, length along x
 function pieceMesh(k) {
   const d = PIECES[k], g = new THREE.Group();
+  if (d.boat) { boatModel(g, null); return g; }
   const inst = (geo, mat, n, place) => {
     const im = new THREE.InstancedMesh(geo, mat, n);
     for (let i = 0; i < n; i++) { _m4.position.set(0, 0, 0); _m4.rotation.set(0, 0, 0); _m4.scale.set(1, 1, 1); place(_m4, i); _m4.updateMatrix(); im.setMatrixAt(i, _m4.matrix); }
@@ -3269,6 +3296,7 @@ function fortNear(x, z, r, test = null) {
 }
 // can piece k stand here? returns the height to put it at, or null
 function placeCheck(k, x, z, r) {
+  if (PIECES[k].boat) return boatSpot(x, z, r);
   const boxes = pieceBoxes(k, x, z, r);
   let lo = Infinity, hi = -Infinity;
   for (const b of boxes) {
@@ -3282,6 +3310,17 @@ function placeCheck(k, x, z, r) {
   // other pieces (zasieki have no colliders): no box of the new one may sit inside them; touching ends is fine
   if (fortNear(x, z, PIECES[k].len / 2 + 0.2, p => boxes.some(b => pieceDist(p, b.x, b.z) < -0.15))) return null;
   return lo - 0.05;
+}
+// a boat goes on water deep enough under the whole hull, with the shore close enough to get in
+function boatSpot(x, z, r) {
+  if (Math.abs(x) > EDGE - 20 || Math.abs(z) > EDGE - 20) return null;
+  const fx = -Math.sin(r), fz = -Math.cos(r), sx = Math.cos(r), sz = -Math.sin(r);
+  for (const t of [-1.9, 0, 1.9]) for (const w of [-0.5, 0.5]) if (!boatWater(x + fx * t + sx * w, z + fz * t + sz * w)) return null;
+  let shore = false;
+  for (let i = 0; i < 12 && !shore; i++) for (const rr of [2.2, 3.2, 4.2]) if (groundHeight(x + Math.cos(i / 12 * 6.283) * rr, z + Math.sin(i / 12 * 6.283) * rr) > WATER - 0.8) { shore = true; break; }
+  if (!shore) return null;
+  if (vehicles.some(v => Math.hypot(v.x - x, v.z - z) < 4.5)) return null;
+  return WATER + BOAT_Y;
 }
 function setPieceLook(p) {   // the more damaged, the more it sags and leans
   const f = clamp(p.hp / PIECES[p.k].hp, 0, 1);
@@ -3341,8 +3380,13 @@ function tryBuild(u, k, x, z, r) {   // host / solo
   r = snapRot(k, r);
   if (game.supplies < d.cost) { reward(u, { msg: `Za mało materiałów: ${d.name} kosztuje ${d.cost}, macie ${game.supplies}` }); return; }
   const y = placeCheck(k, x, z, r);
-  if (y === null) { reward(u, { msg: 'Tu nie da się tego postawić' }); return; }
+  if (y === null) { reward(u, { msg: d.boat ? 'Łódkę stawia się na wodzie, tuż przy brzegu' : 'Tu nie da się tego postawić' }); return; }
   teamStock(-d.cost, 0);
+  if (d.boat) {
+    makeVehicle(BOAT_K, x, z, r, 0);
+    reward(u, { msg: `Łódka gotowa — podejdź i [E] wsiądź (materiały: ${game.supplies})`, snd: 1 });
+    return;
+  }
   addPiece(nextEntityId++, k, x, z, r, y);
   reward(u, { msg: `${d.name} postawione (materiały: ${game.supplies})`, snd: 1 });
 }
@@ -3405,21 +3449,26 @@ function updateBuild() {
     scene.add(build.ghost);
   }
   // where the player looks, 2-8 m away
-  const hit = raycastWorld(player.eye, player.look, 9);
+  const boat = PIECES[build.k].boat;
+  const hit = raycastWorld(player.eye, player.look, boat ? 14 : 9);
   const hl = Math.hypot(player.look.x, player.look.z) || 1;
-  const reach = clamp(hit.kind ? hit.dist * hl : 5, 2.2, 8);
+  let reach = clamp(hit.kind ? hit.dist * hl : 5, 2.2, 8);
+  if (boat && player.look.y < -0.01) {   // a boat goes where you look at the water surface (not the lake bed), a bit further out
+    const tw = (player.eye.y - WATER) / -player.look.y;
+    if (!hit.kind || tw < hit.dist) reach = clamp(tw * hl, 2.5, 11);
+  }
   build.x = player.eye.x + player.look.x / hl * reach; build.z = player.eye.z + player.look.z / hl * reach;
   const step = Math.PI / 12;
   build.r = snapRot(build.k, Math.round((yaw.rotation.y + build.rot) / step) * step);
   build.y = placeCheck(build.k, build.x, build.z, build.r);
   const d = PIECES[build.k];
-  build.why = game.supplies < d.cost ? `Za mało materiałów (macie ${game.supplies}, potrzeba ${d.cost})` : build.y === null ? 'Tu nie da się postawić' : '';
+  build.why = game.supplies < d.cost ? `Za mało materiałów (macie ${game.supplies}, potrzeba ${d.cost})` : build.y === null ? (d.boat ? 'Łódkę stawia się na wodzie, tuż przy brzegu' : 'Tu nie da się postawić') : '';
   const ok = !build.why, mat = ok ? ghostOk : ghostBad;
   build.ghost.traverse(o => { if (o.isMesh) o.material = mat; });
   build.ghost.position.set(build.x, build.y ?? groundHeight(build.x, build.z), build.z);
   build.ghost.rotation.y = build.r;
   build.ghost.visible = true;
-  $('buildinfo').textContent = build.why || `${d.name}: ${d.info} · wytrzymałość ${d.hp}`;
+  $('buildinfo').textContent = build.why || (d.boat ? `${d.name}: ${d.info}` : `${d.name}: ${d.info} · wytrzymałość ${d.hp}`);
   $('buildinfo').className = ok ? '' : 'bad';
 }
 function placeBuild() {
@@ -4211,11 +4260,15 @@ CO-OP ${net.code ? 'kod: ' + net.code : '(łączenie...)'} · graczy: ${players.
     if (player.winded) cond.push('<div class="bl">BRAK TCHU — odpocznij</div>');
     $('cond').innerHTML = cond.join('');
     const stEl = $('stance');
-    stEl.textContent = player.crouch ? (player.flash ? 'KUCASZ [Z] — zgaś latarkę [F], żeby się podkraść' : 'KUCASZ [Z] — ciszej i wolniej · od tyłu [E] cichy cios') : 'STOISZ — [Z] kucnij';
-    stEl.className = player.crouch ? '' : 'off';
+    stEl.textContent = player.swim ? 'PŁYNIESZ — bardzo powoli, bez broni · zombie nie pływają' : player.crouch ? (player.flash ? 'KUCASZ [Z] — zgaś latarkę [F], żeby się podkraść' : 'KUCASZ [Z] — ciszej i wolniej · od tyłu [E] cichy cios') : 'STOISZ — [Z] kucnij';
+    stEl.className = player.crouch || player.swim ? '' : 'off';
     const fl = $('flash');
-    fl.textContent = player.flash ? 'LATARKA [F]: wł. — zombie widzą światło' : player.nv ? 'NOKTOWIZOR [N]: wł. — nie świecisz' : (inv.nv ? 'BEZ ŚWIATŁA — [F] latarka · [N] noktowizor' : 'BEZ ŚWIATŁA — [F] latarka');
+    const dayNow = isDay();
+    fl.textContent = player.flash ? (dayNow ? 'LATARKA [F]: wł. — w dzień niepotrzebna' : 'LATARKA [F]: wł. — zombie widzą światło') : player.nv ? 'NOKTOWIZOR [N]: wł. — nie świecisz'
+      : dayNow ? 'DZIEŃ — widać bez światła, ale zombie widzą cię z daleka' : (inv.nv ? 'BEZ ŚWIATŁA — [F] latarka · [N] noktowizor' : 'BEZ ŚWIATŁA — [F] latarka');
     fl.className = player.flash || player.nv ? '' : 'off';
+    const ct = `${fmtHour(day.h)} · ${day.k > 0.8 ? 'DZIEŃ' : day.k < 0.2 ? 'NOC' : day.h < 12 ? 'ŚWIT' : 'ZMIERZCH'}`;
+    if (ct !== day.clockTxt) { day.clockTxt = ct; const ce = $('clock'); ce.textContent = ct; ce.className = dayNow ? 'day' : ''; }
     const su = $('supp');
     su.textContent = player.supp ? 'TŁUMIK [X]: założony — cicho, −20% obrażeń' : 'TŁUMIK [X]: zdjęty';
     su.className = player.supp ? '' : 'off';
@@ -4253,10 +4306,12 @@ CO-OP ${net.code ? 'kod: ' + net.code : '(łączenie...)'} · graczy: ${players.
   } else { promptEl.style.display = 'none'; holdbarEl.style.display = 'none'; }
   const rv = myVehicle(), vEl = $('veh');
   if (rv) {
-    const T = VTYPES[rv.k], drv = rv.seats[0] === player.id, fp = Math.round(rv.fuel / T.tank * 100), hp = Math.round(rv.hp / T.hp * 100);
+    const T = VTYPES[rv.k], drv = rv.seats[0] === player.id, fp = T.tank ? Math.round(rv.fuel / T.tank * 100) : 0, hp = Math.round(rv.hp / T.hp * 100);
     vEl.style.display = 'block';
-    vEl.innerHTML = `<b>${T.name.toUpperCase()}</b> · ${Math.round(Math.abs(rv.sp) * 3.6)} km/h · <span class="${fp < 15 ? 'warn' : ''}">paliwo ${fp}%</span> · <span class="${hp < 30 ? 'warn' : ''}">stan ${hp}%</span><br><small>`
-      + (drv ? 'W/S gaz/hamulec · A/D skręt · SPACJA ręczny · E wysiądź' : 'pasażer — możesz strzelać · E wysiądź') + '</small>';
+    const shore = T.boat ? !!exitSpot(rv) : true;
+    vEl.innerHTML = `<b>${T.name.toUpperCase()}</b> · ${Math.round(Math.abs(rv.sp) * 3.6)} km/h · ${T.tank ? `<span class="${fp < 15 ? 'warn' : ''}">paliwo ${fp}%</span> · ` : ''}<span class="${hp < 30 ? 'warn' : ''}">stan ${hp}%</span><br><small>`
+      + (T.boat ? (drv ? 'W/S wiosłuj naprzód / wstecz · A/D skręt · ' : 'pasażer — możesz strzelać · ') + (shore ? 'E wysiądź' : 'E skocz do wody')
+        : drv ? 'W/S gaz/hamulec · A/D skręt · SPACJA ręczny · E wysiądź' : 'pasażer — możesz strzelać · E wysiądź') + '</small>';
   } else vEl.style.display = 'none';
   hitmarkerT -= dt;
   hitmarkerEl.style.opacity = hitmarkerT > 0 ? 1 : 0;
@@ -4487,20 +4542,21 @@ const CONTROLS = [
   ['C', 'apteczka (+50 zdrowia i tamuje krwawienie, nosisz do 3)'],
   ['V', 'bandaż na krwawienie / antybiotyk na infekcję'],
   ['E przy aucie', 'wsiądź / wysiądź · W/S gaz, A/D skręt, SPACJA ręczny'],
-  ['B', 'tryb budowy: worki, zasieki, palisada, reflektor, wieża'],
+  ['B', 'tryb budowy: worki, zasieki, palisada, reflektor, wieża, łódka'],
   ['M', 'mapa'],
   ['ESC', 'pauza i instrukcja'],
 ];
 const controlsTable = () => `<table>${CONTROLS.map(([k, d]) => `<tr><td>${k}</td><td>${d}</td></tr>`).join('')}</table>`;
 const TIPS = [
-  'Cel: po <b>trzecim kontakcie z wieży radiowej</b> przylatuje helikopter. Odpalcie flary na lądowisku, utrzymajcie je do przylotu i wsiądźcie [E].',
-  'Każde wykonane zadanie podnosi <b>zagrożenie</b>: zombie są silniejsze i jest ich więcej.',
-  'Zombie budzą <b>światło latarki, strzały i bliskość</b>. Długa strzelanina ściąga hordę; tłumik i kij jej nie wywołują.',
-  'Skradaj się: kucając [Z], jesteś cichszy, a od tyłu zabijesz po cichu [E]. Psy idą za zapachem, latarka ich nie zwabia.',
-  '<b>Krwawienie</b> zatamujesz bandażem [V] albo apteczką [C], <b>infekcję</b> wyleczy tylko antybiotyk [V].',
-  '<b>Obóz</b>: skrzynia z amunicją, budowa [B] za materiały z wypraw, a uratowani ocalali pomagają w obronie.',
+  'Cel: po <b>trzecim kontakcie z wieży radiowej</b> przylatuje helikopter. Odpalcie flary na lądowisku, utrzymajcie je i wsiądźcie [E].',
+  'Każde zadanie podnosi <b>zagrożenie</b>: zombie są silniejsze i jest ich więcej.',
+  'Doba trwa 24 min. <b>W dzień</b> zombie widzą cię z daleka, ale latarka zbędna; <b>w nocy</b> tylko z bliska, chyba że świecisz.',
+  '<b>Strzały</b> budzą okolicę, długa strzelanina ściąga hordę. Kucaj [Z] i zabijaj od tyłu [E]; psy idą za zapachem.',
+  '<b>Krwawienie</b>: bandaż [V] albo apteczka [C]. <b>Infekcja</b>: tylko antybiotyk [V].',
+  '<b>Obóz</b>: amunicja, budowa [B] za materiały, ocalali pomagają w obronie.',
+  '<b>Woda</b>: zombie nie pływają. Wpław płyniesz bardzo wolno i bez broni, łódką [B] dużo szybciej.',
   'Po śmierci odradzasz się w losowym miejscu (z obozem — w jego okolicy). Broń zostaje, połowa amunicji przepada.',
-  'Gra zapisuje się sama co 30 s, po każdym zadaniu i przy pauzie.',
+  'Gra zapisuje się sama: co 30 s, po zadaniu i przy pauzie.',
 ];
 const helpBox = () => `<div class="help"><div><div class="hh">STEROWANIE</div>${controlsTable()}</div>
   <div><div class="hh">W SKRÓCIE</div><ul>${TIPS.map(t => `<li>${t}</li>`).join('')}</ul></div></div>`;
@@ -4526,7 +4582,7 @@ function showOverlay(kind) {
       ${controlsTable()}
       <p style="color:#999;font-size:13px;margin:-10px 0 22px;line-height:1.5">Zombie patrolują osady i lasy, ale nie reagują, dopóki nie podejdziesz bardzo blisko, nie staniesz im przed oczami albo nie poświecisz latarką. Zaczynasz z kijem baseballowym i pistoletem z dwoma zapasowymi magazynkami. Amunicję i resztę broni znajdziesz w osadach i lasach, a noktowizor, który pozwala widzieć bez świecenia, w bazach wojskowych.
       Strzały budzą wszystko w promieniu kilkudziesięciu metrów, a długa strzelanina ściąga hordę z lasu — tłumik i kij jej nie wywołują. W lasach kryją się leśniczówki, obozy, blokady, cmentarze i opuszczone posterunki z zombie i łupem.<br>
-      Każde wykonane zadanie podnosi poziom zagrożenia. W co-op (do 8 graczy) horda bez przerwy naciera na obóz — część drużyny musi go pilnować, a z każdym poziomem zagrożenia potrzeba więcej obrońców. Materiały z wypraw i niebieskich zrzutów w lesie wydajecie w trybie budowy [B]: wybieracie element (worki z piaskiem, zasieki, palisada, reflektor, wieża strażnicza) i stawiacie go segment po segmencie, gdzie chcecie — ale zombie potrafią je rozbić. Skrzynia z amunicją w obozie ma ograniczone zapasy, a nowe przynoszą tylko wyprawy. Kolejne zadania są losowe — wyprawy po zapasy, obrona obozu, obóz bandytów, ratunek ocalałego (uratowani zostają w obozie: bronią go, pilnują wież strażniczych i przynoszą materiały), zrzut z powietrza — a co czwarte wysyła was daleko od obozu po większy łup, a w okolicy regularnie pojawia się mutant. Gdy obóz padnie, jego fortyfikacje przepadają i trzeba zająć inną osadę. W wioskach stoją porzucone pikapy i quady z resztką paliwa — kanistry znajdziecie w osadach i przy bandytach, a materiałami naprawicie rozbite auto; silnik budzi zombie w okolicy. Co jakiś czas nadciąga gęsta mgła: widzicie mniej, ale zombie i bandyci też. Albo burza: deszcz zagłusza strzały i kroki, ale w błysku pioruna widać cię z daleka.<br>
+      Każde wykonane zadanie podnosi poziom zagrożenia. W co-op (do 8 graczy) horda bez przerwy naciera na obóz — część drużyny musi go pilnować, a z każdym poziomem zagrożenia potrzeba więcej obrońców. Materiały z wypraw i niebieskich zrzutów w lesie wydajecie w trybie budowy [B]: wybieracie element (worki z piaskiem, zasieki, palisada, reflektor, wieża strażnicza, a na wodzie przy brzegu łódka) i stawiacie go segment po segmencie, gdzie chcecie — ale zombie potrafią je rozbić. Skrzynia z amunicją w obozie ma ograniczone zapasy, a nowe przynoszą tylko wyprawy. Kolejne zadania są losowe — wyprawy po zapasy, obrona obozu, obóz bandytów, ratunek ocalałego (uratowani zostają w obozie: bronią go, pilnują wież strażniczych i przynoszą materiały), zrzut z powietrza — a co czwarte wysyła was daleko od obozu po większy łup, a w okolicy regularnie pojawia się mutant. Gdy obóz padnie, jego fortyfikacje przepadają i trzeba zająć inną osadę. W wioskach stoją porzucone pikapy i quady z resztką paliwa — kanistry znajdziecie w osadach i przy bandytach, a materiałami naprawicie rozbite auto; silnik budzi zombie w okolicy. Zombie nie pływają: wpław przepłyniesz jezioro bardzo powoli i bez broni, a łódką dużo szybciej. Doba trwa 24 minuty: w dzień zombie i bandyci widzą cię z daleka, ale nie potrzebujesz latarki ani noktowizora; w nocy widzą cię tylko z bliska, chyba że świecisz. Co jakiś czas nadciąga gęsta mgła: widzicie mniej, ale zombie i bandyci też. Albo burza: deszcz zagłusza strzały i kroki, ale w błysku pioruna widać cię z daleka.<br>
       Skradaj się: kucając [Z], jesteś cichszy i mniej widoczny, a zombie albo bandytę, który cię nie widzi, zabijesz od tyłu cichym ciosem [E]. Sprint i skoki męczą, a gdy zabraknie tchu, trzeba odpocząć. Ugryzienia i postrzały mogą wywołać krwawienie (bandaż [V], apteczka albo obóz) albo infekcję: po chwili pojawia się gorączka i kaszel, który słyszą zombie, a maksymalne zdrowie spada, dopóki nie weźmiesz antybiotyku [V].<br>
       W głębi lasów żyją sfory zarażonych psów: idą za zapachem, więc latarka nic nie zmienia, ale kucanie tak, a krew czują z daleka. Przez okolicę przechodzą wędrujące hordy (widać je na mapie [M]); hałas je zwabia, więc da się je odciągnąć od obozu. A rzadko wschodzi krwawy księżyc: wtedy przez dwie minuty budzą się wszystkie zombie i biegają szybciej, więc lepiej przeczekać go w obozie.<br>
       Po lasach krążą też uzbrojeni bandyci w grupach do czterech osób — wypatrzą cię z daleka i strzelają, a ich strzały budzą zombie. W co-op gracz z zerowym zdrowiem jest najpierw powalony: drużyna ma 45 s, żeby go podnieść (przytrzymaj E przy nim).<br>
@@ -4756,7 +4812,7 @@ function addPickups(l) {
 function worldState(p) {
   return { t: 'world',
     camp: game.camp ? [settlements.indexOf(game.camp), r2(game.campStation.x), r2(game.campStation.z)] : null,
-    su: game.supplies, ra: game.rations, fg: [r2(fog.k), r2(fog.target)], st: [r2(storm.k), r2(storm.target)], bm: [blood.phase, Math.round(blood.t)],
+    su: game.supplies, ra: game.rations, dc: +day.h.toFixed(3), fg: [r2(fog.k), r2(fog.target)], st: [r2(storm.k), r2(storm.target)], bm: [blood.phase, Math.round(blood.t)],
     hd: (h => h ? [h.x, h.z, h.nx, h.nz, h.ex, h.ez].map(Math.round).concat(h.n) : null)(hordeInfo()),
     sc: settlements.map((s, i) => s.cleared ? i : -1).filter(i => i >= 0),
     pc: pois.map((q, i) => q.cleared ? i : -1).filter(i => i >= 0),
@@ -4771,6 +4827,7 @@ function applyWorld(d) {
   if (game.camp && (!d.camp || settlements[d.camp[0]] !== game.camp)) loseCamp();
   if (d.camp && settlements[d.camp[0]] && game.camp !== settlements[d.camp[0]]) claimCamp(settlements[d.camp[0]], { x: d.camp[1], z: d.camp[2] });
   game.supplies = d.su || 0; game.rations = d.ra || 0;
+  if (Number.isFinite(d.dc) && Math.abs(((d.dc - day.h + 36) % 24) - 12) > 0.02) setDayHour(d.dc);
   if (Array.isArray(d.fg)) { fog.target = +d.fg[1] || 0; if (Math.abs(fog.k - d.fg[0]) > 0.15) fog.k = +d.fg[0] || 0; }
   if (Array.isArray(d.st)) { storm.target = +d.st[1] || 0; if (Math.abs(storm.k - d.st[0]) > 0.15) storm.k = +d.st[0] || 0; }
   if (Array.isArray(d.bm)) {
@@ -5217,12 +5274,50 @@ function updateNet(dt) {
 //    and engines are heard less far. The fog also hides hordes coming at you.
 //  - a storm: rain drowns out shots, engines and steps (zombies hear less, firefights call smaller hordes, bandits miss
 //    more), but every lightning flash lights the whole area up, and anything looking your way sees you.
+// ---- day and night: one day lasts 24 minutes (a game hour is a minute). The host keeps the clock, clients get it
+// with the world updates. By day zombies and bandits see you from much further away, but you need no flashlight
+// or night vision; at night it's the other way round. The sun rises at 6:00 and sets at 19:00, with dusk and dawn around.
+const HOUR = 60, DAY_START = 6.5;
+const day = { h: DAY_START, k: 1, tw: 0, sunA: 0, wasDay: null, clockTxt: '' };
+const lerpN = (a, b, t) => a + (b - a) * t;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const dayK = h => h < 12 ? sstep(5, 7, h) : 1 - sstep(18, 20, h);
+day.k = dayK(day.h);
+const isDay = () => day.k > 0.5;
+const nightLeft = () => isDay() ? 0 : ((6 - day.h + 24) % 24) * HOUR;   // seconds until it gets light
+const fmtHour = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+const skyDir = new THREE.Vector3().copy(MOON_DIR).normalize();
+const _sunDir = new THREE.Vector3(), _moonN = new THREE.Vector3().copy(MOON_DIR).normalize();
+function setDayHour(h) { day.h = ((h % 24) + 24) % 24; updateDay(0); }
+function updateDay(dt) {
+  day.h = (day.h + dt / HOUR) % 24;
+  const h = day.h;
+  day.k = dayK(h);
+  day.tw = Math.max(clamp(1 - Math.abs(h - 6.2) / 1.2, 0, 1), clamp(1 - Math.abs(h - 19) / 1.3, 0, 1));
+  // the sun goes from the east (6:00) over the south to the west (19:00)
+  const a = day.sunA = (h - 6) / 13 * Math.PI;
+  _sunDir.set(Math.cos(a), Math.sin(a) * 0.85, 0.32).normalize();
+  sun.position.copy(_sunDir).multiplyScalar(430);
+  // the light with the shadows: the moon by night, the sun by day (never too low, or the shadows get too long)
+  _sunDir.y = Math.max(_sunDir.y, 0.5); _sunDir.normalize();
+  skyDir.copy(_moonN).lerp(_sunDir, day.k).normalize();
+  if (player.nv && day.k > 0.6) { setNV(false, true); notice('Za jasno — noktowizor wyłączony'); }
+  const nowDay = isDay();
+  if (day.wasDay !== null && nowDay !== day.wasDay && state === 'playing') {
+    if (nowDay) {
+      notice('Świta — w dzień zombie widzą cię z daleka, ale latarka nie jest potrzebna');
+      if (player.flash) setFlash(false);
+    } else notice('Zapada zmrok — zombie widzą słabiej, ale bez światła ty też: [F] latarka');
+  }
+  day.wasDay = nowDay;
+}
 const fog = { k: 0, target: 0, t: 150 + Math.random() * 120, holdT: 0 };
 const storm = { k: 0, target: 0, flash: 0, flash2T: 0, boltT: 12 };
 const fogSense = () => (1 - fog.k * 0.5) * (1 - storm.k * 0.2);
 const rainHear = () => 1 - storm.k * 0.4;
 const _fogA = new THREE.Color(), _fogB = new THREE.Color(), _fogC = new THREE.Color();
 function updateWeather(dt) {
+  updateDay(dt);
   const host = net.mode !== 'client';
   if (host && blood.phase === 0 && (fog.t -= dt) <= 0) {
     if (fog.target > 0 || storm.target > 0) {
@@ -5262,23 +5357,36 @@ function announceWeather(k) {
   notice(msg);
   players.forEach(p => { if (!p.local) sendToPlayer(p.id, { t: 'reward', msg }); });
 }
+const DAY_SKY = 0x8fadc9, DAY_FOG = 0xaeb7c0, DUSK = 0xd2885c, _fogD = new THREE.Color();
 function applyFogLook() {
-  const k = fog.k, s = storm.k, b = blood.k, fl = storm.flash, nv = player.nv;
-  scene.fog.density = (nv ? 0.0095 : 0.0135) * (1 + k * 3.4 + s * 0.8);
-  _fogA.setHex(nv ? 0x18212c : FOG_COLOR); _fogB.setHex(nv ? 0x52645a : 0x3a4350);
+  const k = fog.k, s = storm.k, b = blood.k, fl = storm.flash, nv = player.nv, dk = day.k, tw = day.tw;
+  // by day you see about twice as far; a foggy day is as blind as a foggy night
+  scene.fog.density = lerpN(nv ? 0.0095 : 0.0135, 0.0072, dk) * (1 + k * (3.4 + dk * 2.8) + s * 0.8);
+  _fogA.setHex(nv ? 0x18212c : FOG_COLOR).lerp(_fogC.setHex(DAY_SKY), dk);
+  if (tw > 0) _fogA.lerp(_fogC.setHex(DUSK), tw * 0.45 * (1 - k));   // sunrise and sunset
+  _fogB.setHex(nv ? 0x52645a : 0x3a4350).lerp(_fogC.setHex(DAY_FOG), dk);
   scene.fog.color.copy(_fogA).lerp(_fogB, k);
-  if (s > 0) scene.fog.color.lerp(_fogC.setHex(nv ? 0x141a20 : 0x0a0e15), s * 0.6);   // storm clouds
+  if (s > 0) scene.fog.color.lerp(_fogC.setHex(nv ? 0x141a20 : 0x0a0e15).lerp(_fogD.setHex(0x56606b), dk), s * 0.6);   // storm clouds
   if (b > 0) scene.fog.color.lerp(_fogC.setHex(nv ? 0x3a2a20 : 0x2a0808), b * 0.55);   // blood moon haze
-  if (fl > 0) scene.fog.color.lerp(_fogC.setHex(0x8a96b8), fl * 0.75);   // lightning
+  if (fl > 0) scene.fog.color.lerp(_fogC.setHex(0x8a96b8), fl * 0.75 * (1 - dk * 0.6));   // lightning
   scene.background.copy(scene.fog.color);
-  starMat.opacity = (1 - k) * (1 - s);
-  moonMat.opacity = (1 - k * 0.9) * (1 - s * 0.95);
+  const dark = 1 - dk;
+  starMat.opacity = (1 - k) * (1 - s) * dark * dark;
+  moonMat.opacity = (1 - k * 0.9) * (1 - s * 0.95) * (1 - dk * 0.75);
   moonMat.color.setHex(0xe6ecff).lerp(_fogC.setHex(0xff2a10), b);
   moon.scale.setScalar(1 + b * 0.6);
-  moonLight.color.setHex(0x9fb2ff).lerp(_fogC.setHex(0xff4030), b * 0.85);
-  moonLight.intensity = 0.85 * (1 - k * 0.45) * (1 - s * 0.6) * (1 + b * 0.3) + fl * 2.5;
-  hemiLight.color.setHex(0x4a5a80).lerp(_fogC.setHex(0x80302a), b * 0.7);
-  hemiLight.intensity = (nv ? 2.4 : 0.7) * (1 - s * 0.25) + fl * (nv ? 1 : 3.5);
+  sunMat.opacity = (1 - k * 0.85) * (1 - s * 0.95) * sstep(-0.1, 0.08, Math.sin(day.sunA));
+  sunGlowMat.opacity = sunMat.opacity * 0.22;
+  sunMat.color.setHex(0xfff1c8).lerp(_fogC.setHex(0xff9a52), tw);
+  moonLight.color.setHex(0x9fb2ff).lerp(_fogC.setHex(0xfff0dc), dk).lerp(_fogD.setHex(0xffb070), tw * 0.5 * dk);
+  if (b > 0) moonLight.color.lerp(_fogC.setHex(0xff4030), b * 0.85);
+  moonLight.intensity = lerpN(0.85, 2.7, dk) * (1 - k * 0.45) * (1 - s * 0.6) * (1 + b * 0.3) + fl * 2.5 * (1 - dk * 0.7);
+  hemiLight.color.setHex(0x4a5a80).lerp(_fogC.setHex(0xb4c6de), dk).lerp(_fogD.setHex(0x80302a), b * 0.7);
+  hemiLight.groundColor.setHex(0x15120e).lerp(_fogC.setHex(0x4a4232), dk);
+  hemiLight.intensity = (nv ? 2.4 : lerpN(0.7, 1.4, dk)) * (1 - s * 0.25) + fl * (nv ? 1 : 3.5) * (1 - dk * 0.7);
+  renderer.toneMappingExposure = nv ? lerpN(4, 1.6, clamp(dk / 0.6, 0, 1)) : lerpN(1, 1.3, dk);
+  waterMat.color.setHex(0x0a1822).lerp(_fogC.setHex(0x2c4b5c), dk);
+  waterMat.metalness = lerpN(0.7, 0.35, dk);
 }
 // rain: streaks falling in a box around the camera (world positions, wrapped around you as you move)
 const RAIN_N = 1500, RAIN_R = 30, RAIN_TOP = 22, RAIN_BOT = -8;
@@ -5337,6 +5445,7 @@ function updateBloodMoon(dt) {
   if (host && blood.t <= 0) {
     if (blood.phase === 0) {
       if (game.threat < 1) blood.t = 60;   // not before the first task is done
+      else if (nightLeft() < BLOOD_WARN + BLOOD_LEN + 30) blood.t = 30;   // only at night, with time to end before dawn
       else {
         blood.phase = 1; blood.t = BLOOD_WARN;
         fog.target = storm.target = 0; fog.t = Math.max(fog.t, BLOOD_WARN + BLOOD_LEN + 60);
@@ -5503,7 +5612,36 @@ const VTYPES = [
     seat: [[-0.45, 0.15, 0.05], [0.45, 0.15, 0.05], [-0.5, 1.6, 0.5], [0.5, 1.6, 0.5]] },
   { id: 'quad', name: 'Quad', seats: 2, vmax: 26, acc: 11, turn: 2.2, hp: 220, tank: 60, use: 0.014, len: 2.3, wid: 1.3,
     seat: [[0, 0.15, 0.3], [0, 0.75, 0.4]] },
+  // built by the players [B] on the water by the shore: oars, no fuel, quiet; zombies don't swim
+  { id: 'boat', name: 'Łódka', seats: 3, vmax: 6.5, acc: 2.6, turn: 1.0, hp: 240, tank: 0, use: 0, len: 4.2, wid: 1.5, boat: true,
+    seat: [[0, 0.1, -0.5], [0, -1.15, -0.5], [0, 1.25, -0.5]] },
 ];
+const BOAT_K = VTYPES.findIndex(t => t.boat), BOAT_Y = 0.22, BOAT_DRAFT = 0.4;
+const boatWater = (x, z) => groundHeight(x, z) < WATER - BOAT_DRAFT;
+const woodMat = new THREE.MeshStandardMaterial({ color: 0x6e4c2e, roughness: 0.85 });
+const woodDark = new THREE.MeshStandardMaterial({ color: 0x46301c, roughness: 0.9 });
+// a rowing boat: the floor is above the water line (the water plane must not show inside), the hull goes below it
+function boatModel(g, oars) {
+  const add = (geo, mat, px, py, pz, ry = 0) => { const o = new THREE.Mesh(geo, mat); o.position.set(px, py, pz); o.rotation.y = ry; g.add(o); return o; };
+  add(new THREE.BoxGeometry(1.0, 0.32, 3.2), woodDark, 0, -0.36, 0.1);       // hull below the water
+  add(new THREE.BoxGeometry(1.2, 0.1, 3.3), woodMat, 0, -0.17, 0.15);        // floor
+  for (const sx of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.08, 0.66, 3.3), woodMat, sx * 0.66, -0.12, 0.25);           // sides
+    add(new THREE.BoxGeometry(0.12, 0.06, 3.3), woodDark, sx * 0.66, 0.23, 0.25);            // gunwale
+    add(new THREE.BoxGeometry(0.08, 0.66, 1.15), woodMat, sx * 0.36, -0.12, -1.85, -sx * 0.5);   // the bow
+  }
+  add(new THREE.BoxGeometry(1.4, 0.66, 0.08), woodMat, 0, -0.12, 1.9);       // stern
+  for (const bz of [-1.15, 0.1, 1.25]) add(new THREE.BoxGeometry(1.26, 0.06, 0.3), woodDark, 0, 0.04, bz);   // benches
+  if (!oars) return;
+  for (const sx of [-1, 1]) {
+    const pv = new THREE.Group(); pv.position.set(sx * 0.7, 0.24, 0.1); g.add(pv);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.9, 6), woodDark);
+    shaft.rotation.z = Math.PI / 2; shaft.position.x = sx * 0.6; pv.add(shaft);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.03, 0.18), woodMat);
+    blade.position.x = sx * 1.45; pv.add(blade);
+    pv.userData.sx = sx; oars.push(pv);
+  }
+}
 const FUEL_MAX = 2, FUEL_CAN = 40, REPAIR_COST = 2;
 const VCOLORS = [0x5a6b3a, 0x7a2a22, 0x2f4a66, 0x8a8a80, 0x3a3a3a, 0x9a7a2a];
 const vMats = VCOLORS.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, metalness: 0.3 }));
@@ -5518,7 +5656,9 @@ function makeVehicle(k, x, z, ry, col, id = null) {
   const T = VTYPES[k], m = vMats[col % vMats.length], g = new THREE.Group(), wheels = [], heads = [], tails = [];
   const add = (geo, mat, px, py, pz) => { const o = new THREE.Mesh(geo, mat); o.position.set(px, py, pz); g.add(o); return o; };
   const lamp = (list, color, s, px, py, pz) => { const o = new THREE.Sprite(glowMat(color)); o.scale.setScalar(s); o.position.set(px, py, pz); o.visible = false; g.add(o); list.push(o); };
-  if (T.id === 'pickup') {
+  const oars = [];
+  if (T.boat) boatModel(g, oars);
+  else if (T.id === 'pickup') {
     add(new THREE.BoxGeometry(2.0, 0.55, 4.6), m, 0, 0.78, 0);
     add(new THREE.BoxGeometry(1.9, 0.85, 1.8), m, 0, 1.48, 0.2);
     add(new THREE.BoxGeometry(1.92, 0.48, 1.5), glassMat, 0, 1.58, 0.2);
@@ -5542,7 +5682,7 @@ function makeVehicle(k, x, z, ry, col, id = null) {
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   scene.add(g);
   const v = { id: id ?? nextEntityId++, k, col, x, z, y: 0, ry, pitch: 0, roll: 0, sp: 0, steer: 0, thr: 0, fuel: T.tank * 0.3, hp: T.hp,
-    seats: Array(T.seats).fill(null), g, wheels, heads, tails, cols: null, spin: 0, net: null, sendT: 0, noiseT: 0, smokeT: 0 };
+    seats: Array(T.seats).fill(null), g, wheels, heads, tails, oars, row: 0, cols: null, spin: 0, net: null, sendT: 0, noiseT: 0, smokeT: 0 };
   vehicles.push(v); vehPose(v);
   return v;
 }
@@ -5553,6 +5693,14 @@ function clearVehicles() {
 // height, pitch and roll from the ground under the wheels
 function vehPose(v) {
   const T = VTYPES[v.k], c = Math.cos(v.ry), s = Math.sin(v.ry), hl = T.len * 0.4, hw = T.wid * 0.45;
+  if (T.boat) {
+    const t = performance.now() / 1000 + v.id * 1.7;
+    v.y = WATER + BOAT_Y + Math.sin(t * 1.4) * 0.04;
+    v.pitch = Math.sin(t * 0.9) * 0.02 - (v.thr > 0 ? 0.02 : 0); v.roll = Math.sin(t * 1.15 + 1) * 0.03;
+    v.g.position.set(v.x, v.y, v.z);
+    v.g.rotation.set(v.pitch, v.ry, v.roll, 'YXZ');
+    return;
+  }
   const hf = groundHeight(v.x - s * hl, v.z - c * hl), hb = groundHeight(v.x + s * hl, v.z + c * hl);
   const hr = groundHeight(v.x + c * hw, v.z - s * hw), hL = groundHeight(v.x - c * hw, v.z + s * hw);
   v.y = Math.max((hf + hb) / 2, (hr + hL) / 2, WATER - 0.6);
@@ -5644,6 +5792,26 @@ function vehStep(v, dt, inp, mine) {
     }
   }
 }
+function boatStep(v, dt, inp, mine) {
+  const T = VTYPES[v.k], thr = v.hp > 0 ? inp.f : 0;
+  v.thr = thr;
+  if (thr) v.sp += thr * T.acc * dt * (Math.sign(v.sp) === -thr ? 1.8 : 1);
+  else v.sp -= Math.sign(v.sp) * Math.min(Math.abs(v.sp), (inp.hb ? 3 : 0.9) * dt);   // it glides on
+  const vmax = T.vmax * (v.hp < T.hp * 0.3 ? 0.6 : 1);
+  v.sp = clamp(v.sp, -vmax * 0.5, vmax);
+  if (Math.abs(v.sp) < 0.05 && !thr) v.sp = 0;
+  v.steer += (inp.s - v.steer) * Math.min(1, dt * 4);
+  v.ry -= v.steer * T.turn * dt * (v.sp < -0.2 ? -1 : 1) * (0.45 + 0.55 * clamp(Math.abs(v.sp) / 3, 0, 1));   // oars turn it even when still
+  if (v.sp === 0) { vehPose(v); return; }
+  const fx = -Math.sin(v.ry), fz = -Math.cos(v.ry), nx = v.x + fx * v.sp * dt, nz = v.z + fz * v.sp * dt;
+  const bow = T.len * 0.45 * Math.sign(v.sp);
+  if (!boatWater(nx + fx * bow, nz + fz * bow) || !boatWater(nx, nz) || Math.abs(nx) > EDGE || Math.abs(nz) > EDGE) {   // ran aground
+    if (mine && Math.abs(v.sp) > 1.5) { sfx.thud(); player.shake = Math.max(player.shake, 0.15); }
+    v.sp *= -0.15; vehPose(v); return;
+  }
+  v.x = nx; v.z = nz;
+  vehPose(v);
+}
 // someone else drives it: follow their updates, a little ahead by the time they took to arrive
 function vehFollow(v, dt, now) {
   const n = v.net;
@@ -5670,13 +5838,25 @@ function updateVehicles(dt) {
       const drive = mine && state === 'playing' && player.alive && !mapOpen;
       const inp = drive ? { f: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), s: (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), hb: !!keys.Space }
         : { f: 0, s: 0, hb: !mine };
-      if (v.sp !== 0 || inp.f || inp.s) vehStep(v, dt, inp, mine);
+      if (v.sp !== 0 || inp.f || inp.s) (T.boat ? boatStep : vehStep)(v, dt, inp, mine);
       if (mine && net.mode === 'client' && (v.sendT -= dt) <= 0) {
         v.sendT = 1 / 15;
         sendTo(net.host, { t: 'vd', id: v.id, x: r2(v.x), z: r2(v.z), ry: +v.ry.toFixed(3), sp: r2(v.sp), th: v.thr, fu: r2(v.fuel), hp: Math.round(v.hp) });
       }
     } else vehFollow(v, dt, now);
     if (v === me) yaw.rotation.y += Math.atan2(Math.sin(v.ry - prevRy), Math.cos(v.ry - prevRy));   // the view turns with the car
+    if (T.boat) {   // rocking on the water, the oars and their splashes
+      const near = Math.abs(v.x - yaw.position.x) < 120 && Math.abs(v.z - yaw.position.z) < 120;
+      if (near) vehPose(v);
+      const rowing = v.seats[0] != null && (v.thr !== 0 || (v === me && Math.abs(v.steer) > 0.3));
+      const ph = v.row;
+      v.row = rowing ? v.row + dt * 3.4 : v.row + (Math.round(v.row / (Math.PI * 2)) * Math.PI * 2 - v.row) * Math.min(1, dt * 3);
+      for (const o of v.oars) { o.rotation.y = Math.sin(v.row) * 0.5 * o.userData.sx * (v.thr < 0 ? -1 : 1); o.rotation.z = -o.userData.sx * (0.3 + Math.cos(v.row) * 0.14); }   // the blade dips into the water and comes out
+      if (rowing && near && Math.floor(ph / (Math.PI * 2)) !== Math.floor(v.row / (Math.PI * 2))) {
+        const dd = Math.hypot(v.x - yaw.position.x, v.z - yaw.position.z);
+        if (dd < 45) sfx.splash(1 - dd / 45);
+      }
+    }
     // looks: wheels, lamps, smoke from a wreck
     v.spin += v.sp * dt / (T.id === 'pickup' ? 0.42 : 0.33);
     for (const w of v.wheels) w.rotation.x = -v.spin;
@@ -5725,7 +5905,9 @@ function vehEnter(p, v) {
   if (i < 0) { reward(p, { msg: 'Brak wolnych miejsc' }); return; }
   for (const q of vehicles) { const j = q.seats.indexOf(p.id); if (j >= 0) q.seats[j] = null; }
   v.seats[i] = p.id;
-  reward(p, { msg: i === 0 ? `Prowadzisz: ${VTYPES[v.k].name} — W/S gaz i hamulec, A/D skręt, SPACJA ręczny, E wysiądź` : `Jedziesz jako pasażer — możesz strzelać, E wysiądź` });
+  const T = VTYPES[v.k];
+  reward(p, { msg: T.boat ? (i === 0 ? 'Wiosłujesz — W/S naprzód i wstecz, A/D skręt, E wysiądź' : 'Płyniesz jako pasażer — możesz strzelać, E wysiądź')
+    : i === 0 ? `Prowadzisz: ${T.name} — W/S gaz i hamulec, A/D skręt, SPACJA ręczny, E wysiądź` : `Jedziesz jako pasażer — możesz strzelać, E wysiądź` });
 }
 function vehExit(pid) { for (const v of vehicles) { const i = v.seats.indexOf(pid); if (i >= 0) v.seats[i] = null; } }
 function enterVehicle(v) {
@@ -5735,16 +5917,28 @@ function enterVehicle(v) {
 }
 function exitSpot(v) {
   const T = VTYPES[v.k], c = Math.cos(v.ry), s = Math.sin(v.ry);
+  if (T.boat) {   // only onto the shore (or shallow water) close by
+    for (let rr = T.wid / 2 + 0.5; rr <= 4.6; rr += 0.7)
+      for (let i = 0; i < 12; i++) {
+        const a = v.ry + i / 12 * Math.PI * 2, x = v.x + Math.cos(a) * rr, z = v.z + Math.sin(a) * rr, h = groundHeight(x, z);
+        if (h > WATER - 0.8 && !pointInCollider(x, h + 1, z)) return { x, z };
+      }
+    return null;
+  }
   for (const [sx, sz] of [[-(T.wid / 2 + 0.9), 0], [T.wid / 2 + 0.9, 0], [0, T.len / 2 + 1], [0, -(T.len / 2 + 1)]]) {
     const x = v.x + sx * c + sz * s, z = v.z - sx * s + sz * c;
     if (groundHeight(x, z) > WATER - 1 && !pointInCollider(x, groundHeight(x, z) + 1, z)) return { x, z };
   }
   return { x: v.x + 3, z: v.z };
 }
-function exitVehicle(v = myVehicle()) {
+function exitVehicle(v = myVehicle(), force = false) {
   if (!v) return;
   const fast = Math.abs(v.sp);
-  const q = exitSpot(v);
+  let q = exitSpot(v);
+  if (!q) {   // a boat far from the shore: over the side into the water, then swim
+    q = { x: v.x + Math.cos(v.ry) * 1.6, z: v.z - Math.sin(v.ry) * 1.6 };
+    sfx.splash(1);
+  }
   if (net.mode === 'client') { sendTo(net.host, { t: 'vx' }); leftVeh = { id: v.id, until: performance.now() + 1500 }; }
   else vehExit(player.id);
   placeOnGround(q.x, q.z);
@@ -5777,9 +5971,10 @@ function vehicleItems(out) {
     const T = VTYPES[v.k], c = Math.cos(v.ry), s = Math.sin(v.ry), pct = Math.round(v.fuel / T.tank * 100), st = Math.round(v.hp / T.hp * 100);
     const free = v.seats.indexOf(null);
     out.push({ x: v.x, y: v.y, z: v.z, r: T.len / 2 + 1.3, hold: 0.35, active: () => free >= 0,
-      label: () => `${free === 0 ? 'Wsiądź za kierownicę' : 'Wsiądź jako pasażer'}: ${T.name} · paliwo ${pct}% · stan ${st}%`, use: () => enterVehicle(v) });
+      label: () => T.boat ? `${free === 0 ? 'Wsiądź i wiosłuj' : 'Wsiądź jako pasażer'}: ${T.name} · stan ${st}%`
+        : `${free === 0 ? 'Wsiądź za kierownicę' : 'Wsiądź jako pasażer'}: ${T.name} · paliwo ${pct}% · stan ${st}%`, use: () => enterVehicle(v) });
     const back = T.len / 2 + 0.6;
-    if (inv.fuel > 0 && v.fuel < T.tank - 5 && v.seats[0] == null)
+    if (inv.fuel > 0 && T.tank && v.fuel < T.tank - 5 && v.seats[0] == null)
       out.push({ x: v.x + s * back, y: v.y, z: v.z + c * back, r: 1.6, hold: 2, active: () => true, label: () => `Zatankuj z kanistra (+${FUEL_CAN}) · paliwo ${pct}%`, use: () => vehRefuel(v) });
     if (v.hp < T.hp * 0.6 && v.seats[0] == null)
       out.push({ x: v.x - s * back, y: v.y, z: v.z - c * back, r: 1.6, hold: 3, active: () => true, label: () => `Napraw (${REPAIR_COST} materiały, +50%) · stan ${st}%`,
@@ -6156,7 +6351,7 @@ function updateHeliFx(dt) {
   heliSnd.out.gain.setTargetAtTime(vol, actx.currentTime, 0.25);
 }
 function boardHeli(seat) {   // we got into the helicopter: from here we can only look and shoot
-  if (myVehicle()) exitVehicle();
+  if (myVehicle()) exitVehicle(myVehicle(), true);
   setBuild(false); setGive(false);
   Object.assign(player, { evac: true, evacSeat: seat, crouch: false, healT: 0 });
   banner('NA POKŁADZIE', 'Osłaniaj resztę drużyny z drzwi helikoptera');
@@ -6215,11 +6410,11 @@ function saveGame() {
     return;
   }
   if (game.time < 3) return;
-  const st = game.campStation, v = myVehicle(), at = v ? exitSpot(v) : yaw.position;
+  const st = game.campStation, v = myVehicle(), at = (v && exitSpot(v)) || yaw.position;
   const s = {
     v: 1, gid: game.gid, at: Date.now(), coop: net.mode === 'host' ? 1 : 0,
     g: { threat: game.threat, completed: game.completed, taskN: game.taskN, deaths: game.deaths, time: Math.round(game.time), supplies: game.supplies, rations: game.rations,
-      radio: game.radio || 0, lastType: game.lastType || '', mutants: mutantEv.n },
+      radio: game.radio || 0, lastType: game.lastType || '', mutants: mutantEv.n, day: +day.h.toFixed(3) },
     task: task && !task.finished && !task.fail ? task.type : null,
     camp: game.camp && st ? [settlements.indexOf(game.camp), r2(st.x), r2(st.z)] : null,
     sc: settlements.map((q, i) => q.cleared ? i : -1).filter(i => i >= 0),
@@ -6253,6 +6448,7 @@ function newGame(save = null) {
   Object.assign(fog, { k: 0, target: 0, t: 150 + Math.random() * 120 });
   Object.assign(storm, { k: 0, target: 0, flash: 0, flash2T: 0, boltT: 12 });
   resetBlood(); resetHorde();
+  day.wasDay = null; setDayHour(save && save.g && Number.isFinite(+save.g.day) ? +save.g.day : DAY_START);
   camera.rotation.z = 0;
   const host = net.mode !== 'client';   // a co-op client gets no zombies of its own (the host's are synced in step 3)
   if (!host) { zombies.forEach(zb => zb.g && dropZombieMesh(zb)); zombies.length = 0; zombieById.clear(); }
@@ -6312,7 +6508,7 @@ function newGame(save = null) {
   // a co-op client that played in this (saved) game before gets its things back
   const mine = !host ? readJSON(CHAR_KEY) : null;
   if (mine && net.gid && mine.gid === net.gid) { applyChar(mine.pl); setTimeout(() => notice('Odzyskujesz swój ekwipunek z tej gry'), 1500); }
-  setFlash(true);
+  setFlash(!isDay());   // the flashlight starts on only at night
   game.nextTaskT = 1.5;
   saveT = SAVE_EVERY;
 }
@@ -6512,7 +6708,7 @@ function render(dt) {
   });
   // shadows, sky and water follow the player
   const sx = Math.round(P.x / 4) * 4, sz = Math.round(P.z / 4) * 4;
-  moonLight.position.set(sx + MOON_DIR.x * 2, P.y + MOON_DIR.y * 2, sz + MOON_DIR.z * 2);
+  moonLight.position.set(sx + skyDir.x * 120, P.y + skyDir.y * 120, sz + skyDir.z * 120);
   moonLight.target.position.set(sx, P.y, sz);
   sky.position.copy(P);
   water.position.set(Math.round(P.x / 50) * 50, WATER, Math.round(P.z / 50) * 50);
@@ -6538,7 +6734,7 @@ if (DEBUG) window.__game = {
   setTask(type) { if (task && task.cancel) task.cancel(); task = TASKS[type](); task.type = type; },
   storm, blood, horde, spawnHorde, spawnDogs, takedownTarget, takedown, setCrouch, lightning, hordeInfo, hpCap,
   pings, placePing, aimTarget, give, setGive, giveItem, giveTarget, applyGift, get heli() { return heli; }, saveGame, loadSave, deleteSave, newGame, victory, TASKS,
-  showOverlay, get winInfo() { return winInfo; }, mutantEv, raycastWorld,
+  showOverlay, get winInfo() { return winInfo; }, mutantEv, raycastWorld, day, setDayHour, isDay,
 };
 </script>
 </body>
