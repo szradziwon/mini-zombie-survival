@@ -24,6 +24,12 @@ python -m http.server 8123
 
 Następnie otwórz http://localhost:8123.
 
+## Grafika
+
+Podczas gry naciśnij **F8**, aby przełączyć tryb rozszerzony i oszczędny. Przeglądarka zapamiętuje wybór. Jeśli obraz się zacina, użyj trybu oszczędnego. Skraca on zasięg podszytu i wyłącza dodatkowe efekty ekranowe.
+
+Tryb rozszerzony wymaga WebGL 2 z obsługą buforów HDR (`EXT_color_buffer_float`). Gra automatycznie wybiera tryb oszczędny, gdy ta funkcja jest niedostępna.
+
 ## Publikacja na GitHub Pages (za darmo)
 
 Na darmowym koncie GitHub Pages działa tylko z **publicznego** repozytorium, więc kod gry będzie widoczny dla wszystkich.
